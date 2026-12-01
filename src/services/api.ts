@@ -1277,7 +1277,7 @@ export async function fetchVehicleWashProvidersFromApi(forceRefresh: boolean = f
   }
 
   try {
-    const res = await fetch(`${API_BASE_URL}/services.php?category_id=1&limit=30`);
+    const res = await fetch(`${API_BASE_URL}/services.php?category_id=1&is_active=1&limit=100`);
     if (res.ok) {
       const json = await res.json();
       if (json.success && Array.isArray(json.data)) {
@@ -1346,6 +1346,9 @@ export function getPlansForProvider(provider: VehicleWashProvider | null, vehicl
   // Car / SUV / Luxury: subcategory_id = 1 (Car Wash)
   // Unrelated provider services (Vehicle Servicing, Parts, Garage, etc.) are strictly excluded
   const matchingServices = (provider.services || []).filter((srv: any) => {
+    if (srv.is_active !== undefined && srv.is_active !== null && String(srv.is_active) !== '1' && srv.is_active !== true) {
+      return false;
+    }
     const subId = parseInt(srv.subcategory_id || '0');
     const nameLower = (srv.name || '').toLowerCase();
     const slugLower = (srv.slug || '').toLowerCase();
@@ -1593,7 +1596,9 @@ export async function submitVehicleWashBookingApi(payload: VehicleWashBookingPay
   const randomSuffix = Math.floor(10000 + Math.random() * 90000);
   const generatedNumber = `SN-${timestamp}-${randomSuffix}`;
   const custId = payload.customerId || 8;
-  const srvId = payload.serviceId || (payload.providerId === 28 ? 19 : 2);
+  const vLower = (payload.vehicleType || '').toLowerCase();
+  const isBikeFallback = vLower === 'bike' || vLower === 'scooter';
+  const srvId = payload.serviceId || (isBikeFallback ? 19 : 2);
 
   // Address with landmark and pincode
   const formattedAddress = `${payload.address}${payload.landmark ? ', Landmark: ' + payload.landmark : ''}${payload.pincode ? ', Pincode: ' + payload.pincode : ''}`;

@@ -735,8 +735,23 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
         return;
       }
       setIsSubmitting(true);
+      const isBikeVehicle = vehicleType === 'Bike' || vehicleType === 'Scooter';
+      const matchingProvService = (selectedProvider?.services || []).find((srv: any) => {
+        const subId = parseInt(srv.subcategory_id || '0', 10);
+        const nameLower = (srv.name || '').toLowerCase();
+        const slugLower = (srv.slug || '').toLowerCase();
+        return isBikeVehicle
+          ? (subId === 2 || slugLower === 'bike-wash' || nameLower.includes('bike'))
+          : (subId === 1 || slugLower === 'car-wash' || slugLower === 'vehicle-car-and-bike-wash' || nameLower.includes('car'));
+      });
+      const resolvedServiceId =
+        selectedPackage?.serviceId ||
+        packages[0]?.serviceId ||
+        (matchingProvService ? parseInt(matchingProvService.id, 10) : 0) ||
+        selectedProvider?.serviceId ||
+        (isBikeVehicle ? 19 : 2);
       const payload: VehicleWashBookingPayload = {
-        serviceId: selectedProvider?.serviceId || 2,
+        serviceId: resolvedServiceId,
         vehicleType,
         locationOption,
         address: customAddress,
@@ -934,7 +949,7 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
         </TouchableOpacity>
         <View style={styles.headerTitleContainer}>
           <Text style={[styles.headerTitle, { color: activeTheme.textPrimary }]} numberOfLines={1}>
-            Vehicle Car & Bike Wash
+            {(vehicleType === 'Bike' || vehicleType === 'Scooter') ? 'Bike Wash' : 'Car Wash'}
           </Text>
           <Text style={[styles.headerSubtitle, { color: activeTheme.textSecondary }]}>
             Step {currentStep} of {totalSteps}: {getStepName(currentStep)}

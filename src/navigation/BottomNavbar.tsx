@@ -2,6 +2,7 @@ import React from 'react';
 import { StyleSheet, Text, View, TouchableOpacity, Platform } from 'react-native';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { GlassCard } from '../components/GlassCard';
+import { useKeyboardVisible } from '../components/KeyboardView';
 
 interface BottomNavbarProps {
   activeTab: 'home' | 'services' | 'bookings' | 'notifications' | 'profile';
@@ -11,6 +12,11 @@ interface BottomNavbarProps {
 }
 
 export function BottomNavbar({ activeTab, onTabSelect, activeTheme, theme }: BottomNavbarProps) {
+  const isKeyboardVisible = useKeyboardVisible();
+  if (isKeyboardVisible) {
+    return null;
+  }
+
   const tabs = [
     {
       key: 'home' as const,

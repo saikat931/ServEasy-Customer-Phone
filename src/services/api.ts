@@ -2597,6 +2597,40 @@ export async function fetchLiveProviderLocationApi(
   return { success: false, message: 'Network error fetching provider tracking.' };
 }
 
+/**
+ * Save Customer Expo Push Token so closed/backgrounded devices receive
+ * booking status updates (accepted, declined, auto-cancelled).
+ */
+export async function saveCustomerPushTokenApi(
+  customerId: number,
+  expoPushToken: string
+): Promise<boolean> {
+  if (!customerId || !expoPushToken) return false;
+  try {
+    const res = await fetch(`${API_BASE_URL}/profile.php`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'X-Customer-Id': String(customerId),
+      },
+      body: JSON.stringify({
+        action: 'save_push_token',
+        user_id: customerId,
+        customer_id: customerId,
+        expo_push_token: expoPushToken,
+      }),
+    });
+    if (res.ok) {
+      const json = await res.json();
+      return json.success === true;
+    }
+  } catch (e) {
+    console.log('[Customer API] Error saving push token:', e);
+  }
+  return false;
+}
+
 
 
 

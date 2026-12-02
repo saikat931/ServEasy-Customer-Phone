@@ -17,6 +17,7 @@ import {
   RefreshControl,
   Linking,
   ActivityIndicator,
+  AppState,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -61,6 +62,7 @@ import {
   ApiCategory,
   CATEGORY_METADATA
 } from '../../services/api';
+import { CustomerNotificationService } from '../../services/NotificationService';
 
 // Types definitions
 interface ServicePackage {
@@ -414,25 +416,32 @@ export function Home() {
     }
   }, [liveToast]);
 
-  // Real-time live booking & notification event listener (Push-Poller architecture)
+  // Push + Foreground-Only Low-Load Booking Sync (0 polling when app is backgrounded/closed)
   React.useEffect(() => {
+    CustomerNotificationService.initialize();
     if (!currentUser?.isLoggedIn || !currentUser?.id) {
       return;
     }
+
     let isCancelled = false;
     let lastSeenEventId: number | undefined = undefined;
     const customerId = currentUser.id;
+    let currentAppState = AppState.currentState;
 
-    // Fast initial sync of latest event pointer (does not trigger stale alerts)
-    pollLiveBookingEventsApi(customerId).then(res => {
-      if (!isCancelled && res.success) {
-        lastSeenEventId = res.lastEventId;
-      }
-    }).catch(e => console.log('[LiveSSE] Pointer init error:', e));
+    // Register Customer Expo push token so closed/backgrounded phones receive Accept/Reject/Auto-Cancel pushes
+    CustomerNotificationService.registerAndSyncPushToken(customerId);
 
-    // High-responsiveness polling interval (2.5 seconds)
-    const liveSyncInterval = setInterval(async () => {
-      if (isCancelled) return;
+    const refreshBookingsSilently = async () => {
+      try {
+        const freshList = await fetchCustomerBookingsApi(customerId, true);
+        if (!isCancelled && freshList) {
+          setBookings(prev => areBookingsEqual(prev, freshList) ? prev : freshList);
+        }
+      } catch (_) {}
+    };
+
+    const pollOnceIfForeground = async () => {
+      if (isCancelled || currentAppState !== 'active') return;
       try {
         const res = await pollLiveBookingEventsApi(customerId, lastSeenEventId);
         if (res.success) {
@@ -441,13 +450,8 @@ export function Home() {
           }
 
           if (res.events && res.events.length > 0) {
-            // Fresh events arrived! Synchronize bookings state immediately
-            const refreshedBookings = await fetchCustomerBookingsApi(customerId);
-            if (!isCancelled && refreshedBookings && refreshedBookings.length > 0) {
-              setBookings(refreshedBookings);
-            }
+            await refreshBookingsSilently();
 
-            // Process each event
             for (const evt of res.events) {
               const p = evt.payload;
               const provName = p.provider_name || 'Service Provider';
@@ -480,7 +484,6 @@ export function Home() {
                 notifType = 'warning';
               }
 
-              // Show live toast banner
               setLiveToast({
                 visible: true,
                 title,
@@ -488,7 +491,6 @@ export function Home() {
                 type: notifType,
               });
 
-              // Prepend to notifications state
               setNotifications(prev => [
                 {
                   id: String(Date.now() + Math.random()),
@@ -502,35 +504,47 @@ export function Home() {
             }
           }
         }
-      } catch (err) {
-        // Silently tolerate temporary network hiccups
-      }
-    }, 3000);
+      } catch (_) {}
+    };
 
-    // Background heartbeat sync with intelligent diff-check to prevent unnecessary re-renders
-    const fallbackSyncInterval = setInterval(async () => {
-      if (isCancelled) return;
-      try {
-        const freshList = await fetchCustomerBookingsApi(customerId);
-        if (!isCancelled && freshList && freshList.length > 0) {
-          setBookings(prev => {
-            if (prev.length !== freshList.length) return freshList;
-            const hasChange = freshList.some((item, i) => {
-              const p = prev[i];
-              return !p || p.id !== item.id || p.status !== item.status || p.paymentStatus !== item.paymentStatus;
-            });
-            return hasChange ? freshList : prev;
-          });
-        }
-      } catch (e) {
-        // Silent
+    // Fast initial sync of latest event pointer (does not trigger stale alerts)
+    pollLiveBookingEventsApi(customerId).then(res => {
+      if (!isCancelled && res.success) {
+        lastSeenEventId = res.lastEventId;
       }
-    }, 25000);
+    }).catch(() => {});
+
+    // Light foreground-only sync every 12s (4x less Hostinger load than 3s; completely silent in background)
+    const liveSyncInterval = setInterval(pollOnceIfForeground, 12000);
+
+    // Instant refresh whenever push arrives in foreground or user taps a push notification
+    const unsubscribePush = CustomerNotificationService.subscribeToBookingUpdates(
+      () => {
+        refreshBookingsSilently();
+        pollOnceIfForeground();
+      },
+      () => {
+        refreshBookingsSilently();
+        setVisitedTabs(prev => prev.bookings ? prev : { ...prev, bookings: true });
+        setActiveTab('bookings');
+        setCurrentScreen('home');
+      }
+    );
+
+    // Refresh immediately when user opens/resumes app from background
+    const appStateSub = AppState.addEventListener('change', (nextState) => {
+      currentAppState = nextState;
+      if (nextState === 'active') {
+        refreshBookingsSilently();
+        pollOnceIfForeground();
+      }
+    });
 
     return () => {
       isCancelled = true;
       clearInterval(liveSyncInterval);
-      clearInterval(fallbackSyncInterval);
+      unsubscribePush();
+      appStateSub.remove();
     };
   }, [currentUser?.id, currentUser?.isLoggedIn]);
 
@@ -1468,7 +1482,14 @@ export function Home() {
               servicesList={servicesList}
               onToggleWishlist={handleToggleWishlist}
               onOpenBooking={handleOpenBooking}
-              onBack={() => setCurrentScreen('home')}
+              onBack={() => {
+                setCurrentScreen('home');
+                if (currentUser?.isLoggedIn && currentUser?.id) {
+                  fetchCustomerBookingsApi(currentUser.id, true).then(res => {
+                    if (res) setBookings(prev => areBookingsEqual(prev, res) ? prev : res);
+                  }).catch(() => {});
+                }
+              }}
               refreshing={refreshing}
               onRefresh={handleRefresh}
             />
@@ -1524,7 +1545,14 @@ export function Home() {
             <Payment
               theme={theme}
               activeTheme={activeTheme}
-              onBack={() => setCurrentScreen('home')}
+              onBack={() => {
+                setCurrentScreen('home');
+                if (currentUser?.isLoggedIn && currentUser?.id) {
+                  fetchCustomerBookingsApi(currentUser.id, true).then(res => {
+                    if (res) setBookings(prev => areBookingsEqual(prev, res) ? prev : res);
+                  }).catch(() => {});
+                }
+              }}
               refreshing={refreshing}
               onRefresh={handleRefresh}
             />
@@ -1556,7 +1584,14 @@ export function Home() {
             <Blog
               theme={theme}
               activeTheme={activeTheme}
-              onBack={() => setCurrentScreen('home')}
+              onBack={() => {
+                setCurrentScreen('home');
+                if (currentUser?.isLoggedIn && currentUser?.id) {
+                  fetchCustomerBookingsApi(currentUser.id, true).then(res => {
+                    if (res) setBookings(prev => areBookingsEqual(prev, res) ? prev : res);
+                  }).catch(() => {});
+                }
+              }}
             />
           </SafeAreaView>
         </View>
@@ -1586,7 +1621,14 @@ export function Home() {
             <Contact
               theme={theme}
               activeTheme={activeTheme}
-              onBack={() => setCurrentScreen('home')}
+              onBack={() => {
+                setCurrentScreen('home');
+                if (currentUser?.isLoggedIn && currentUser?.id) {
+                  fetchCustomerBookingsApi(currentUser.id, true).then(res => {
+                    if (res) setBookings(prev => areBookingsEqual(prev, res) ? prev : res);
+                  }).catch(() => {});
+                }
+              }}
             />
           </SafeAreaView>
         </View>
@@ -1623,7 +1665,14 @@ export function Home() {
                 setPendingScreenAfterLogin('vehicle-car-&-bike-wash');
                 setAuthModalVisible(true);
               }}
-              onBack={() => setCurrentScreen('home')}
+              onBack={() => {
+                setCurrentScreen('home');
+                if (currentUser?.isLoggedIn && currentUser?.id) {
+                  fetchCustomerBookingsApi(currentUser.id, true).then(res => {
+                    if (res) setBookings(prev => areBookingsEqual(prev, res) ? prev : res);
+                  }).catch(() => {});
+                }
+              }}
               onBookingComplete={(ref) => {
                 if (currentUser?.isLoggedIn && currentUser?.id) {
                   fetchCustomerBookingsApi(currentUser.id).then(res => {
@@ -1671,7 +1720,14 @@ export function Home() {
             <PersonalStaffMaids
               theme={theme}
               activeTheme={activeTheme}
-              onBack={() => setCurrentScreen('home')}
+              onBack={() => {
+                setCurrentScreen('home');
+                if (currentUser?.isLoggedIn && currentUser?.id) {
+                  fetchCustomerBookingsApi(currentUser.id, true).then(res => {
+                    if (res) setBookings(prev => areBookingsEqual(prev, res) ? prev : res);
+                  }).catch(() => {});
+                }
+              }}
               onBookingComplete={(ref) => {
                 setNotifications(prev => [
                   {

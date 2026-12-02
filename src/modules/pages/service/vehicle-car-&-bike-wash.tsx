@@ -29,6 +29,7 @@ import {
   Animated,
   ActivityIndicator,
   Alert,
+  Modal,
   Platform,
   Linking,
   Image,
@@ -50,6 +51,9 @@ import {
   fetchSavedAddressesFromApi,
   submitVehicleWashBookingApi,
   checkBookingStatusApi,
+  cancelBookingApi,
+  setBookingAwaitingExpiryApi,
+  reapplyBookingApi,
   updateBookingPaymentApi,
   createRazorpayOrderApi,
   verifyRazorpayPaymentApi,
@@ -208,12 +212,20 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
     currentUser?.email || (currentUser?.identity?.includes('@') ? currentUser.identity : 'customer@serveasy.com')
   );
 
-  // Step 10: Radar acceptance animation
+  // Step 10: Radar acceptance animation (30s live confirmation window)
+  const LIVE_RADAR_TIMEOUT_SEC = 30;
   const radarSpinAnim = useRef(new Animated.Value(0)).current;
   const radarPulseAnim = useRef(new Animated.Value(1)).current;
-  const [radarStatus, setRadarStatus] = useState<'searching' | 'accepted' | 'rejected'>('searching');
+  const [radarStatus, setRadarStatus] = useState<'searching' | 'timeout' | 'accepted' | 'rejected' | 'cancelled'>('searching');
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const [radarRetryCount, setRadarRetryCount] = useState(0);
   const [bookingDbId, setBookingDbId] = useState<number | null>(null);
+  const [isSwitchingProvider, setIsSwitchingProvider] = useState(false);
+  const [actionBusy, setActionBusy] = useState<'cancel' | 'reapply' | 'switch' | 'awaiting' | null>(null);
+  const [awaitingModalVisible, setAwaitingModalVisible] = useState(false);
+  const [awaitingPresetMinutes, setAwaitingPresetMinutes] = useState<number>(30);
+  const [customHoursInput, setCustomHoursInput] = useState<string>('0');
+  const [customMinutesInput, setCustomMinutesInput] = useState<string>('45');
 
   // Step 11: Payment
   const [paymentMethod, setPaymentMethod] = useState<'COD' | 'Online'>('COD');
@@ -407,13 +419,14 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
     }
   }, [selectedProvider, vehicleType]);
 
-  // Radar animation controller for Step 10
+  // Radar animation & 30s live confirmation controller for Step 10
   useEffect(() => {
     if (currentStep === 10) {
       setRadarStatus('searching');
       setElapsedSeconds(0);
+      radarSpinAnim.setValue(0);
+      radarPulseAnim.setValue(1);
 
-      // Radar rotation loop
       const spin = Animated.loop(
         Animated.timing(radarSpinAnim, {
           toValue: 1,
@@ -423,7 +436,6 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
       );
       spin.start();
 
-      // Radar pulse loop
       const pulse = Animated.loop(
         Animated.sequence([
           Animated.timing(radarPulseAnim, {
@@ -440,12 +452,23 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
       );
       pulse.start();
 
-      // Elapsed seconds counter
+      // 30-second live window counter: stops live radar after 30s and activates timeout actions
       const timerInterval = setInterval(() => {
-        setElapsedSeconds(prev => prev + 1);
+        setElapsedSeconds(prev => {
+          const next = prev + 1;
+          if (next >= LIVE_RADAR_TIMEOUT_SEC) {
+            spin.stop();
+            pulse.stop();
+            radarPulseAnim.setValue(1);
+            clearInterval(timerInterval);
+            setRadarStatus(cur => (cur === 'searching' ? 'timeout' : cur));
+            return LIVE_RADAR_TIMEOUT_SEC;
+          }
+          return next;
+        });
       }, 1000);
 
-      // Live real-time polling every 1.0s to check provider response
+      // Real-time status polling: stays active through timeout too so a late accept still works
       let pollInterval: any = null;
       if (bookingDbId) {
         pollInterval = setInterval(async () => {
@@ -455,10 +478,20 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
               const st = (statusRes.status || '').toLowerCase();
               if (st === 'accepted' || st === 'confirmed' || st === 'in_progress' || st === 'completed') {
                 setRadarStatus('accepted');
+                spin.stop();
+                pulse.stop();
                 clearInterval(timerInterval);
                 clearInterval(pollInterval);
-              } else if (st === 'rejected' || st === 'cancelled') {
+              } else if (st === 'rejected') {
                 setRadarStatus('rejected');
+                spin.stop();
+                pulse.stop();
+                clearInterval(timerInterval);
+                clearInterval(pollInterval);
+              } else if (st === 'cancelled') {
+                setRadarStatus('cancelled');
+                spin.stop();
+                pulse.stop();
                 clearInterval(timerInterval);
                 clearInterval(pollInterval);
               }
@@ -466,7 +499,7 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
           } catch (e) {
             console.log('[Radar Poll] Error checking status:', e);
           }
-        }, 1000);
+        }, 1200);
       }
 
       return () => {
@@ -476,7 +509,134 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
         if (pollInterval) clearInterval(pollInterval);
       };
     }
-  }, [currentStep, bookingDbId]);
+  }, [currentStep, bookingDbId, radarRetryCount]);
+
+  // Helper: compute chosen awaiting countdown in minutes
+  const computeAwaitingMinutes = (): number => {
+    if (awaitingPresetMinutes > 0) return awaitingPresetMinutes;
+    const hrs = Math.max(0, parseInt(customHoursInput || '0', 10) || 0);
+    const mins = Math.max(0, parseInt(customMinutesInput || '0', 10) || 0);
+    return hrs * 60 + mins;
+  };
+
+  // Helper: parse slot end time (e.g. "01:00 PM – 02:00 PM" on scheduleDate) for skip-countdown preview
+  const getScheduledDeadlinePreview = (): { isFuture: boolean; label: string } => {
+    try {
+      const slotEndRaw = (selectedSlot.split('–')[1] || selectedSlot.split('-')[1] || selectedSlot.split('–')[0] || '11:00 AM').trim();
+      const m = slotEndRaw.match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
+      const dParts = scheduleDate.split('-').map(n => parseInt(n, 10));
+      if (m && dParts.length === 3 && !dParts.some(Number.isNaN)) {
+        let hour = parseInt(m[1], 10);
+        const minute = parseInt(m[2], 10);
+        const meridiem = m[3].toUpperCase();
+        if (meridiem === 'PM' && hour < 12) hour += 12;
+        if (meridiem === 'AM' && hour === 12) hour = 0;
+        const target = new Date(dParts[0], dParts[1] - 1, dParts[2], hour, minute, 0, 0);
+        const isFuture = target.getTime() > Date.now();
+        const dateLabel = target.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
+        return { isFuture, label: `${dateLabel}, ${slotEndRaw}` };
+      }
+    } catch (_) {}
+    return { isFuture: true, label: `${scheduleDate} (${selectedSlot})` };
+  };
+
+  const handleCancelLiveBooking = () => {
+    if (!bookingDbId || actionBusy) return;
+    Alert.alert(
+      'Cancel Booking Request?',
+      `Are you sure you want to cancel your request to ${selectedProvider?.businessName || 'this provider'}?`,
+      [
+        { text: 'Keep Request', style: 'cancel' },
+        {
+          text: 'Cancel Booking',
+          style: 'destructive',
+          onPress: async () => {
+            setActionBusy('cancel');
+            const ok = await cancelBookingApi(
+              bookingDbId,
+              currentUser?.id || 8,
+              'Cancelled by customer during confirmation'
+            );
+            setActionBusy(null);
+            if (ok) {
+              setRadarStatus('cancelled');
+              setBookingDbId(null);
+              Alert.alert('Booking Cancelled', 'Your booking request has been cancelled.');
+              onBack();
+            } else {
+              Alert.alert('Cancel Failed', 'Could not cancel booking right now. Please try again.');
+            }
+          },
+        },
+      ]
+    );
+  };
+
+  const handleReapplyLiveBooking = async () => {
+    if (!bookingDbId || actionBusy) return;
+    setActionBusy('reapply');
+    const res = await reapplyBookingApi(bookingDbId, currentUser?.id || 8);
+    setActionBusy(null);
+    if (res.success) {
+      setRadarRetryCount(c => c + 1);
+    } else {
+      Alert.alert('Cannot Retry Request', res.message || 'Please check the booking status or choose another provider.');
+    }
+  };
+
+  const handleSwitchProviderFromRadar = async () => {
+    if (actionBusy) return;
+    if (bookingDbId && radarStatus !== 'rejected' && radarStatus !== 'cancelled') {
+      setActionBusy('switch');
+      await cancelBookingApi(
+        bookingDbId,
+        currentUser?.id || 8,
+        'Customer switched to another provider'
+      );
+      setActionBusy(null);
+    }
+    setBookingDbId(null);
+    setConfirmedBookingId('');
+    setIsSwitchingProvider(true);
+    setCurrentStep(3);
+  };
+
+  const handleConfirmAwaitingTimer = async (mode: 'countdown' | 'scheduled') => {
+    if (!bookingDbId || actionBusy) return;
+    const custId = currentUser?.id || 8;
+    let countdownMinutes: number | undefined;
+    if (mode === 'countdown') {
+      countdownMinutes = computeAwaitingMinutes();
+      if (countdownMinutes < 1 || countdownMinutes > 10080) {
+        Alert.alert('Invalid Timer', 'Please enter a valid countdown between 1 minute and 7 days.');
+        return;
+      }
+    }
+
+    setActionBusy('awaiting');
+    const res = await setBookingAwaitingExpiryApi(bookingDbId, custId, {
+      mode,
+      countdownMinutes,
+      scheduleSlot: selectedSlot,
+    });
+    setActionBusy(null);
+
+    if (!res.success) {
+      Alert.alert('Could Not Set Awaiting Mode', res.message || 'Please check your timer or booking slot.');
+      return;
+    }
+
+    setAwaitingModalVisible(false);
+    setBookingDbId(null);
+    const deadlineMsg = res.expiresAt
+      ? `If not accepted by ${res.expiresAt}, it will automatically cancel.`
+      : 'It will automatically cancel if not accepted in time.';
+    Alert.alert(
+      'Request Sent & Active',
+      `Your booking (${confirmedBookingId || 'pending'}) remains active for ${selectedProvider?.businessName || 'the provider'}. ${deadlineMsg}`,
+      [{ text: 'OK', onPress: () => onBack() }]
+    );
+  };
 
   // Pricing calculations
   const packagePrice = selectedPackage?.price || 499;
@@ -670,6 +830,18 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
         );
         return;
       }
+      if (isSwitchingProvider) {
+        if (packages.length === 0) {
+          Alert.alert(
+            'No Plans Available',
+            `${selectedProvider.businessName} has no active plans for ${vehicleType}. Please choose another provider.`
+          );
+          return;
+        }
+        setIsSwitchingProvider(false);
+        setCurrentStep(9);
+        return;
+      }
     }
 
     if (currentStep === 5) {
@@ -796,9 +968,8 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
     }
 
     if (currentStep === 10) {
-      if (radarStatus === 'rejected') {
-        setBookingDbId(null);
-        setCurrentStep(3); // Choose another provider
+      if (radarStatus === 'rejected' || radarStatus === 'cancelled') {
+        await handleSwitchProviderFromRadar();
         return;
       }
       if (radarStatus === 'accepted') {
@@ -838,6 +1009,9 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
   };
 
   const handlePrev = () => {
+    if (currentStep === 3 && isSwitchingProvider) {
+      setIsSwitchingProvider(false);
+    }
     if (currentStep > 1) {
       setCurrentStep(prev => prev - 1);
     } else {
@@ -1461,6 +1635,25 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
               Choose from verified certified auto detailing centers in your vicinity.
             </Text>
 
+            {isSwitchingProvider && (
+              <View style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 10,
+                backgroundColor: 'rgba(0, 132, 255, 0.12)',
+                borderWidth: 1,
+                borderColor: '#0084FF',
+                borderRadius: 12,
+                padding: 12,
+                marginBottom: 14,
+              }}>
+                <MaterialCommunityIcons name="swap-horizontal-circle" size={20} color="#0084FF" />
+                <Text style={{ flex: 1, fontSize: 12, color: activeTheme.textPrimary, lineHeight: 17 }}>
+                  Your address, schedule, vehicle & contact details are saved. Select a new provider and tap <Text style={{ fontWeight: '700' }}>Order Summary</Text> to send your request.
+                </Text>
+              </View>
+            )}
+
             {loadingProviders ? (
               <ActivityIndicator size="large" color="#30D158" style={{ marginTop: 40 }} />
             ) : activeProviders.length === 0 ? (
@@ -1483,9 +1676,10 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
                       setSelectedProvider(prov);
                       const provPlans = getPlansForProvider(prov, vehicleType);
                       setPackages(provPlans);
-                      const firstPlan = provPlans.length > 0 ? provPlans[0] : null;
-                      setSelectedPackage(firstPlan);
-                      const srvId = firstPlan?.serviceId || prov.serviceId;
+                      const prevName = selectedPackage?.name?.toLowerCase();
+                      const matchedPlan = (prevName && provPlans.find(p => p.name.toLowerCase() === prevName)) || provPlans[0] || null;
+                      setSelectedPackage(matchedPlan);
+                      const srvId = matchedPlan?.serviceId || prov.serviceId;
                       const dbAddons = getAddonsForProvider(prov, srvId);
                       setAvailableAddons(dbAddons);
                       setSelectedAddonIds([]);
@@ -2010,12 +2204,52 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
         )}
 
         {/* ========================================================
-            STEP 10: PROVIDER ACCEPTANCE RADAR
+            STEP 10: PROVIDER ACCEPTANCE RADAR (30s LIVE + ACTIONS)
             ======================================================== */}
         {currentStep === 10 && (() => {
           const mins = String(Math.floor(elapsedSeconds / 60)).padStart(2, '0');
           const secs = String(elapsedSeconds % 60).padStart(2, '0');
           const formattedTimer = `${mins}:${secs}`;
+          const liveRemaining = Math.max(0, LIVE_RADAR_TIMEOUT_SEC - elapsedSeconds);
+          const remainingSecsLabel = String(liveRemaining).padStart(2, '0');
+
+          const isAccepted = radarStatus === 'accepted';
+          const isFailed = radarStatus === 'rejected' || radarStatus === 'cancelled';
+          const isTimedOut = radarStatus === 'timeout';
+
+          const statusAccent = isAccepted
+            ? '#30D158'
+            : isFailed
+            ? '#FF453A'
+            : isTimedOut
+            ? '#FF9F0A'
+            : '#0084FF';
+
+          const statusRingBg = isAccepted
+            ? 'rgba(48, 209, 88, 0.12)'
+            : isFailed
+            ? 'rgba(255, 69, 58, 0.12)'
+            : isTimedOut
+            ? 'rgba(255, 159, 10, 0.12)'
+            : activeTheme.inputBg;
+
+          const statusBadgeBg = isAccepted
+            ? 'rgba(48, 209, 88, 0.2)'
+            : isFailed
+            ? 'rgba(255, 69, 58, 0.2)'
+            : isTimedOut
+            ? 'rgba(255, 159, 10, 0.2)'
+            : 'rgba(0, 132, 255, 0.18)';
+
+          const totalCustomMins = computeAwaitingMinutes();
+          const previewDeadlineDate = new Date(Date.now() + Math.max(1, totalCustomMins) * 60000);
+          const customDeadlineLabel = previewDeadlineDate.toLocaleString('en-IN', {
+            day: '2-digit',
+            month: 'short',
+            hour: '2-digit',
+            minute: '2-digit',
+          });
+          const scheduledDeadline = getScheduledDeadlinePreview();
 
           return (
             <View style={styles.stepContainer}>
@@ -2027,7 +2261,7 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
                 <Text style={{ fontWeight: '700', color: '#0084FF' }}>
                   {selectedProvider?.businessName || 'the provider'}
                 </Text>{' '}
-                — waiting for live confirmation.
+                — {isTimedOut ? 'live 30s confirmation window ended.' : 'waiting for live confirmation.'}
               </Text>
 
               <View style={[styles.radarContainer, { backgroundColor: activeTheme.cardBg, borderColor: activeTheme.cardBorder }]}>
@@ -2037,12 +2271,7 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
                     style={[
                       styles.radarPulseRing,
                       {
-                        borderColor:
-                          radarStatus === 'accepted'
-                            ? 'rgba(48, 209, 88, 0.4)'
-                            : radarStatus === 'rejected'
-                            ? 'rgba(255, 69, 58, 0.4)'
-                            : 'rgba(0, 132, 255, 0.4)',
+                        borderColor: `${statusAccent}66`,
                         transform: [{ scale: radarPulseAnim }],
                       },
                     ]}
@@ -2062,31 +2291,22 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
                     style={[
                       styles.radarCenterHub,
                       {
-                        borderColor:
-                          radarStatus === 'accepted'
-                            ? '#30D158'
-                            : radarStatus === 'rejected'
-                            ? '#FF453A'
-                            : '#0084FF',
+                        borderColor: statusAccent,
                       },
                     ]}
                   >
                     <MaterialCommunityIcons
                       name={
-                        radarStatus === 'accepted'
+                        isAccepted
                           ? 'check-circle'
-                          : radarStatus === 'rejected'
+                          : isFailed
                           ? 'close-circle'
+                          : isTimedOut
+                          ? 'timer-off-outline'
                           : 'radio-tower'
                       }
                       size={30}
-                      color={
-                        radarStatus === 'accepted'
-                          ? '#30D158'
-                          : radarStatus === 'rejected'
-                          ? '#FF453A'
-                          : '#0084FF'
-                      }
+                      color={statusAccent}
                     />
                   </View>
                 </View>
@@ -2096,18 +2316,8 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
                   style={[
                     styles.radarProviderPreviewCard,
                     {
-                      backgroundColor:
-                        radarStatus === 'accepted'
-                          ? 'rgba(48, 209, 88, 0.12)'
-                          : radarStatus === 'rejected'
-                          ? 'rgba(255, 69, 58, 0.12)'
-                          : activeTheme.inputBg,
-                      borderColor:
-                        radarStatus === 'accepted'
-                          ? '#30D158'
-                          : radarStatus === 'rejected'
-                          ? '#FF453A'
-                          : activeTheme.cardBorder,
+                      backgroundColor: statusRingBg,
+                      borderColor: radarStatus === 'searching' ? activeTheme.cardBorder : statusAccent,
                     },
                   ]}
                 >
@@ -2127,104 +2337,468 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
                   <View
                     style={[
                       styles.radarLiveBadge,
-                      {
-                        backgroundColor:
-                          radarStatus === 'accepted'
-                            ? 'rgba(48, 209, 88, 0.2)'
-                            : radarStatus === 'rejected'
-                            ? 'rgba(255, 69, 58, 0.2)'
-                            : 'rgba(0, 132, 255, 0.18)',
-                      },
+                      { backgroundColor: statusBadgeBg },
                     ]}
                   >
                     <View
                       style={[
                         styles.radarPingDot,
-                        {
-                          backgroundColor:
-                            radarStatus === 'accepted'
-                              ? '#30D158'
-                              : radarStatus === 'rejected'
-                              ? '#FF453A'
-                              : '#0084FF',
-                        },
+                        { backgroundColor: statusAccent },
                       ]}
                     />
                     <Text
                       style={[
                         styles.radarLiveBadgeText,
-                        {
-                          color:
-                            radarStatus === 'accepted'
-                              ? '#30D158'
-                              : radarStatus === 'rejected'
-                              ? '#FF453A'
-                              : '#0084FF',
-                        },
+                        { color: statusAccent },
                       ]}
                     >
-                      {radarStatus === 'accepted'
+                      {isAccepted
                         ? 'Accepted'
                         : radarStatus === 'rejected'
                         ? 'Declined'
+                        : radarStatus === 'cancelled'
+                        ? 'Cancelled'
+                        : isTimedOut
+                        ? 'Timed Out'
                         : 'Connecting...'}
                     </Text>
                   </View>
                 </View>
 
-                {/* Waiting Elapsed Timer */}
+                {/* Live 30s Window & Elapsed Timer */}
                 <View style={styles.radarTimerBox}>
-                  <MaterialCommunityIcons name="clock-outline" size={14} color="#0084FF" />
+                  <MaterialCommunityIcons name="clock-outline" size={14} color={statusAccent} />
                   <Text style={[styles.radarTimerText, { color: activeTheme.textSecondary }]}>
-                    Waiting elapsed:{' '}
-                    <Text style={{ fontWeight: '800', color: activeTheme.textPrimary }}>
-                      {formattedTimer}
-                    </Text>
+                    {radarStatus === 'searching' ? (
+                      <>
+                        Live window:{' '}
+                        <Text style={{ fontWeight: '800', color: '#0084FF' }}>
+                          00:{remainingSecsLabel}
+                        </Text>
+                        {' '}left • Elapsed {formattedTimer}
+                      </>
+                    ) : isTimedOut ? (
+                      <Text style={{ fontWeight: '700', color: '#FF9F0A' }}>
+                        30s live acceptance paused • Choose an action below
+                      </Text>
+                    ) : (
+                      <>
+                        Waiting elapsed:{' '}
+                        <Text style={{ fontWeight: '800', color: activeTheme.textPrimary }}>
+                          {formattedTimer}
+                        </Text>
+                      </>
+                    )}
                   </Text>
                 </View>
 
                 {/* Status Heading & Description */}
                 <Text style={[styles.radarStatusHeading, { color: activeTheme.textPrimary }]}>
-                  {radarStatus === 'accepted'
+                  {isAccepted
                     ? 'Request Accepted!'
                     : radarStatus === 'rejected'
                     ? 'Request Declined'
+                    : radarStatus === 'cancelled'
+                    ? 'Booking Cancelled'
+                    : isTimedOut
+                    ? 'No Instant Response (30s)'
                     : 'Awaiting Provider Response...'}
                 </Text>
                 <Text style={[styles.radarStatusSub, { color: activeTheme.textSecondary }]}>
-                  {radarStatus === 'accepted'
+                  {isAccepted
                     ? `${selectedProvider?.businessName} has accepted your booking! Tap Continue to choose your payment method.`
                     : radarStatus === 'rejected'
                     ? `${selectedProvider?.businessName} is currently unavailable for this time slot.`
+                    : radarStatus === 'cancelled'
+                    ? 'This booking request has been cancelled.'
+                    : isTimedOut
+                    ? 'You can ping the provider again, keep the request active with an auto-cancel timer, switch provider, or cancel.'
                     : 'The service provider has been instantly notified of your wash request and schedule.'}
                 </Text>
 
-                {radarStatus === 'rejected' && (
+                {/* LIVE 0–30s CONTROLS: Cancel always works; Awaiting faded/disabled until 30s */}
+                {radarStatus === 'searching' && (
+                  <View style={{ width: '100%', flexDirection: 'row', gap: 10, marginTop: 18 }}>
+                    <TouchableOpacity
+                      onPress={handleCancelLiveBooking}
+                      disabled={actionBusy !== null}
+                      style={{
+                        flex: 1,
+                        paddingVertical: 11,
+                        paddingHorizontal: 10,
+                        borderRadius: 12,
+                        backgroundColor: 'rgba(255, 69, 58, 0.14)',
+                        borderWidth: 1,
+                        borderColor: '#FF453A',
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: 6,
+                      }}
+                    >
+                      {actionBusy === 'cancel' ? (
+                        <ActivityIndicator size="small" color="#FF453A" />
+                      ) : (
+                        <>
+                          <MaterialCommunityIcons name="close-circle-outline" size={16} color="#FF453A" />
+                          <Text style={{ color: '#FF453A', fontWeight: '700', fontSize: 12 }}>
+                            Cancel Booking
+                          </Text>
+                        </>
+                      )}
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      disabled={true}
+                      style={{
+                        flex: 1,
+                        paddingVertical: 11,
+                        paddingHorizontal: 10,
+                        borderRadius: 12,
+                        backgroundColor: activeTheme.inputBg,
+                        borderWidth: 1,
+                        borderColor: activeTheme.cardBorder,
+                        opacity: 0.42,
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: 6,
+                      }}
+                    >
+                      <MaterialCommunityIcons name="timer-sand" size={16} color={activeTheme.textSecondary} />
+                      <Text style={{ color: activeTheme.textSecondary, fontWeight: '700', fontSize: 12 }}>
+                        Keep Awaiting ({liveRemaining}s)
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+                )}
+
+                {/* AFTER 30s TIMEOUT: 4 WORKABLE ACTIONS */}
+                {isTimedOut && (
+                  <View style={{ width: '100%', gap: 10, marginTop: 18 }}>
+                    <View style={{ flexDirection: 'row', gap: 10 }}>
+                      <TouchableOpacity
+                        onPress={handleReapplyLiveBooking}
+                        disabled={actionBusy !== null}
+                        style={{
+                          flex: 1,
+                          paddingVertical: 12,
+                          paddingHorizontal: 10,
+                          borderRadius: 12,
+                          backgroundColor: 'rgba(48, 209, 88, 0.16)',
+                          borderWidth: 1,
+                          borderColor: '#30D158',
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          gap: 6,
+                        }}
+                      >
+                        {actionBusy === 'reapply' ? (
+                          <ActivityIndicator size="small" color="#30D158" />
+                        ) : (
+                          <>
+                            <MaterialCommunityIcons name="refresh" size={16} color="#30D158" />
+                            <Text style={{ color: '#30D158', fontWeight: '700', fontSize: 12 }}>
+                              Retry Live Request
+                            </Text>
+                          </>
+                        )}
+                      </TouchableOpacity>
+
+                      <TouchableOpacity
+                        onPress={() => setAwaitingModalVisible(true)}
+                        disabled={actionBusy !== null}
+                        style={{
+                          flex: 1,
+                          paddingVertical: 12,
+                          paddingHorizontal: 10,
+                          borderRadius: 12,
+                          backgroundColor: 'rgba(255, 159, 10, 0.16)',
+                          borderWidth: 1,
+                          borderColor: '#FF9F0A',
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          gap: 6,
+                        }}
+                      >
+                        <MaterialCommunityIcons name="timer-outline" size={16} color="#FF9F0A" />
+                        <Text style={{ color: '#FF9F0A', fontWeight: '700', fontSize: 12 }}>
+                          Keep Request Awaiting
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+
+                    <View style={{ flexDirection: 'row', gap: 10 }}>
+                      <TouchableOpacity
+                        onPress={handleSwitchProviderFromRadar}
+                        disabled={actionBusy !== null}
+                        style={{
+                          flex: 1,
+                          paddingVertical: 12,
+                          paddingHorizontal: 10,
+                          borderRadius: 12,
+                          backgroundColor: 'rgba(0, 132, 255, 0.15)',
+                          borderWidth: 1,
+                          borderColor: '#0084FF',
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          gap: 6,
+                        }}
+                      >
+                        {actionBusy === 'switch' ? (
+                          <ActivityIndicator size="small" color="#0084FF" />
+                        ) : (
+                          <>
+                            <MaterialCommunityIcons name="swap-horizontal" size={16} color="#0084FF" />
+                            <Text style={{ color: '#0084FF', fontWeight: '700', fontSize: 12 }}>
+                              Switch Provider
+                            </Text>
+                          </>
+                        )}
+                      </TouchableOpacity>
+
+                      <TouchableOpacity
+                        onPress={handleCancelLiveBooking}
+                        disabled={actionBusy !== null}
+                        style={{
+                          flex: 1,
+                          paddingVertical: 12,
+                          paddingHorizontal: 10,
+                          borderRadius: 12,
+                          backgroundColor: 'rgba(255, 69, 58, 0.14)',
+                          borderWidth: 1,
+                          borderColor: '#FF453A',
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          gap: 6,
+                        }}
+                      >
+                        {actionBusy === 'cancel' ? (
+                          <ActivityIndicator size="small" color="#FF453A" />
+                        ) : (
+                          <>
+                            <MaterialCommunityIcons name="close-circle-outline" size={16} color="#FF453A" />
+                            <Text style={{ color: '#FF453A', fontWeight: '700', fontSize: 12 }}>
+                              Cancel Booking
+                            </Text>
+                          </>
+                        )}
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+                )}
+
+                {isFailed && (
                   <TouchableOpacity
-                    onPress={() => {
-                      setBookingDbId(null);
-                      setCurrentStep(3);
-                    }}
+                    onPress={handleSwitchProviderFromRadar}
+                    disabled={actionBusy !== null}
                     style={{
                       marginTop: 16,
                       paddingHorizontal: 18,
                       paddingVertical: 10,
                       borderRadius: 12,
-                      backgroundColor: 'rgba(255, 69, 58, 0.15)',
+                      backgroundColor: 'rgba(0, 132, 255, 0.15)',
                       borderWidth: 1,
-                      borderColor: '#FF453A',
+                      borderColor: '#0084FF',
                       flexDirection: 'row',
                       alignItems: 'center',
                       gap: 6,
                     }}
                   >
-                    <MaterialCommunityIcons name="refresh" size={16} color="#FF453A" />
-                    <Text style={{ color: '#FF453A', fontWeight: '700', fontSize: 13 }}>
-                      Select Another Provider
+                    <MaterialCommunityIcons name="swap-horizontal" size={16} color="#0084FF" />
+                    <Text style={{ color: '#0084FF', fontWeight: '700', fontSize: 13 }}>
+                      Switch Provider
                     </Text>
                   </TouchableOpacity>
                 )}
               </View>
+
+              {/* AWAITING COUNTDOWN TIMER MODAL */}
+              <Modal
+                transparent
+                visible={awaitingModalVisible}
+                animationType="fade"
+                onRequestClose={() => setAwaitingModalVisible(false)}
+              >
+                <View style={{
+                  flex: 1,
+                  backgroundColor: 'rgba(0,0,0,0.7)',
+                  justifyContent: 'center',
+                  alignItems: 'center',
+                  padding: 20,
+                }}>
+                  <View style={{
+                    width: '100%',
+                    maxWidth: 400,
+                    backgroundColor: activeTheme.cardBg,
+                    borderWidth: 1,
+                    borderColor: activeTheme.cardBorder,
+                    borderRadius: 20,
+                    padding: 20,
+                  }}>
+                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                        <MaterialCommunityIcons name="timer-cog-outline" size={22} color="#FF9F0A" />
+                        <Text style={{ fontSize: 17, fontWeight: '800', color: activeTheme.textPrimary }}>
+                          Set Awaiting Countdown
+                        </Text>
+                      </View>
+                      <TouchableOpacity onPress={() => setAwaitingModalVisible(false)} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+                        <MaterialCommunityIcons name="close" size={20} color={activeTheme.textSecondary} />
+                      </TouchableOpacity>
+                    </View>
+
+                    <Text style={{ fontSize: 12.5, color: activeTheme.textSecondary, lineHeight: 18, marginBottom: 14 }}>
+                      Send this booking offline to <Text style={{ fontWeight: '700', color: activeTheme.textPrimary }}>{selectedProvider?.businessName}</Text>. Choose how long to keep the request active before auto-cancelling.
+                    </Text>
+
+                    {/* Preset Duration Chips */}
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 14 }}>
+                      {[
+                        { label: '15 min', mins: 15 },
+                        { label: '30 min', mins: 30 },
+                        { label: '1 hr', mins: 60 },
+                        { label: '2 hrs', mins: 120 },
+                        { label: 'Custom', mins: -1 },
+                      ].map(opt => {
+                        const active = awaitingPresetMinutes === opt.mins;
+                        return (
+                          <TouchableOpacity
+                            key={opt.label}
+                            onPress={() => setAwaitingPresetMinutes(opt.mins)}
+                            style={{
+                              paddingHorizontal: 12,
+                              paddingVertical: 8,
+                              borderRadius: 10,
+                              borderWidth: 1,
+                              borderColor: active ? '#FF9F0A' : activeTheme.cardBorder,
+                              backgroundColor: active ? 'rgba(255, 159, 10, 0.18)' : activeTheme.inputBg,
+                            }}
+                          >
+                            <Text style={{ fontSize: 12, fontWeight: '700', color: active ? '#FF9F0A' : activeTheme.textPrimary }}>
+                              {opt.label}
+                            </Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </View>
+
+                    {/* Custom Hours + Minutes Input */}
+                    {awaitingPresetMinutes === -1 && (
+                      <View style={{ flexDirection: 'row', gap: 10, marginBottom: 14 }}>
+                        <View style={{ flex: 1 }}>
+                          <Text style={{ fontSize: 11, fontWeight: '600', color: activeTheme.textSecondary, marginBottom: 4 }}>
+                            Hours
+                          </Text>
+                          <TextInput
+                            value={customHoursInput}
+                            onChangeText={t => setCustomHoursInput(t.replace(/[^0-9]/g, ''))}
+                            keyboardType="number-pad"
+                            placeholder="0"
+                            placeholderTextColor={activeTheme.textSecondary}
+                            style={{
+                              backgroundColor: activeTheme.inputBg,
+                              borderWidth: 1,
+                              borderColor: activeTheme.cardBorder,
+                              borderRadius: 10,
+                              paddingHorizontal: 12,
+                              paddingVertical: 9,
+                              color: activeTheme.textPrimary,
+                              fontWeight: '700',
+                            }}
+                          />
+                        </View>
+                        <View style={{ flex: 1 }}>
+                          <Text style={{ fontSize: 11, fontWeight: '600', color: activeTheme.textSecondary, marginBottom: 4 }}>
+                            Minutes
+                          </Text>
+                          <TextInput
+                            value={customMinutesInput}
+                            onChangeText={t => setCustomMinutesInput(t.replace(/[^0-9]/g, ''))}
+                            keyboardType="number-pad"
+                            placeholder="45"
+                            placeholderTextColor={activeTheme.textSecondary}
+                            style={{
+                              backgroundColor: activeTheme.inputBg,
+                              borderWidth: 1,
+                              borderColor: activeTheme.cardBorder,
+                              borderRadius: 10,
+                              paddingHorizontal: 12,
+                              paddingVertical: 9,
+                              color: activeTheme.textPrimary,
+                              fontWeight: '700',
+                            }}
+                          />
+                        </View>
+                      </View>
+                    )}
+
+                    {/* Auto-cancel Preview Box */}
+                    <View style={{
+                      backgroundColor: 'rgba(255, 159, 10, 0.10)',
+                      borderRadius: 10,
+                      padding: 10,
+                      marginBottom: 16,
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 8,
+                    }}>
+                      <MaterialCommunityIcons name="calendar-clock" size={16} color="#FF9F0A" />
+                      <Text style={{ flex: 1, fontSize: 12, color: activeTheme.textPrimary }}>
+                        Auto-cancels if not approved by <Text style={{ fontWeight: '700', color: '#FF9F0A' }}>{customDeadlineLabel}</Text>
+                      </Text>
+                    </View>
+
+                    {/* Primary: Set Custom/Preset Countdown */}
+                    <TouchableOpacity
+                      onPress={() => handleConfirmAwaitingTimer('countdown')}
+                      disabled={actionBusy !== null}
+                      style={{
+                        backgroundColor: '#FF9F0A',
+                        borderRadius: 12,
+                        paddingVertical: 13,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        marginBottom: 10,
+                      }}
+                    >
+                      {actionBusy === 'awaiting' ? (
+                        <ActivityIndicator size="small" color="#000" />
+                      ) : (
+                        <Text style={{ color: '#000', fontWeight: '800', fontSize: 13.5 }}>
+                          Confirm Timer & Keep Awaiting
+                        </Text>
+                      )}
+                    </TouchableOpacity>
+
+                    {/* Secondary: Skip Countdown (Auto-cancel after scheduled booking date & time) */}
+                    <TouchableOpacity
+                      onPress={() => handleConfirmAwaitingTimer('scheduled')}
+                      disabled={actionBusy !== null || !scheduledDeadline.isFuture}
+                      style={{
+                        backgroundColor: activeTheme.inputBg,
+                        borderWidth: 1,
+                        borderColor: scheduledDeadline.isFuture ? '#0084FF' : activeTheme.cardBorder,
+                        borderRadius: 12,
+                        paddingVertical: 12,
+                        paddingHorizontal: 12,
+                        alignItems: 'center',
+                        opacity: scheduledDeadline.isFuture ? 1 : 0.45,
+                      }}
+                    >
+                      <Text style={{ color: scheduledDeadline.isFuture ? '#0084FF' : activeTheme.textSecondary, fontWeight: '700', fontSize: 12.5, textAlign: 'center' }}>
+                        {scheduledDeadline.isFuture
+                          ? `Skip Countdown • Cancel After Booking Time (${scheduledDeadline.label})`
+                          : `Booking Time Passed (${scheduledDeadline.label}) — Set Timer Above`}
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              </Modal>
             </View>
           );
         })()}
@@ -2379,7 +2953,8 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
             onPress={handleNext}
             disabled={
               isSubmitting ||
-              (currentStep === 10 && radarStatus === 'searching') ||
+              actionBusy !== null ||
+              (currentStep === 10 && (radarStatus === 'searching' || radarStatus === 'timeout')) ||
               (currentStep === 8 && (
                 !customerName.trim() ||
                 !customerPhone.trim() ||
@@ -2392,7 +2967,8 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
               {
                 opacity:
                   isSubmitting ||
-                  (currentStep === 10 && radarStatus === 'searching') ||
+                  actionBusy !== null ||
+                  (currentStep === 10 && (radarStatus === 'searching' || radarStatus === 'timeout')) ||
                   (currentStep === 8 && (
                     !customerName.trim() ||
                     !customerPhone.trim() ||
@@ -2407,8 +2983,10 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
           >
             <LinearGradient
               colors={
-                currentStep === 10 && radarStatus === 'rejected'
+                currentStep === 10 && (radarStatus === 'rejected' || radarStatus === 'cancelled')
                   ? ['#FF453A', '#FF9F0A']
+                  : currentStep === 10 && radarStatus === 'timeout'
+                  ? ['#FF9F0A', '#0084FF']
                   : ['#30D158', '#0084FF']
               }
               start={{ x: 0, y: 0 }}
@@ -2420,13 +2998,17 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
               ) : (
                 <>
                   <Text style={styles.nextButtonText}>
-                    {currentStep === 9
+                    {currentStep === 3 && isSwitchingProvider
+                      ? 'Go to Order Summary'
+                      : currentStep === 9
                       ? 'Proceed to Provider Confirmation'
                       : currentStep === 10
                       ? radarStatus === 'accepted'
                         ? 'Continue to Payment'
-                        : radarStatus === 'rejected'
-                        ? 'Select Another Provider'
+                        : radarStatus === 'rejected' || radarStatus === 'cancelled'
+                        ? 'Switch Provider'
+                        : radarStatus === 'timeout'
+                        ? 'Choose Action Above'
                         : 'Waiting for Provider...'
                       : currentStep === 11
                       ? `Confirm & Book (₹${totalAmount})`
@@ -2434,8 +3016,8 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
                   </Text>
                   <MaterialCommunityIcons
                     name={
-                      currentStep === 10 && radarStatus === 'rejected'
-                        ? 'refresh'
+                      currentStep === 10 && (radarStatus === 'rejected' || radarStatus === 'cancelled')
+                        ? 'swap-horizontal'
                         : 'arrow-right'
                     }
                     size={18}

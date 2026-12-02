@@ -1896,6 +1896,8 @@ export async function fetchCustomerBookingsApi(customerId?: number, forceRefresh
             notes: item.notes || undefined,
             createdAt: item.created_at || undefined,
             updatedAt: item.updated_at || undefined,
+            expiresAt: item.expires_at || undefined,
+            awaitingMode: item.awaiting_mode || undefined,
           };
         });
         memoryCache.bookings[customerId] = { data: mappedBookings, timestamp: Date.now() };
@@ -1941,6 +1943,85 @@ export async function cancelBookingApi(bookingId: number, customerId?: number, r
     console.log('[API] Cancel booking error:', e);
   }
   return false;
+}
+
+export async function setBookingAwaitingExpiryApi(
+  bookingId: number,
+  customerId: number,
+  options: {
+    mode: 'countdown' | 'scheduled';
+    countdownMinutes?: number;
+    scheduleSlot?: string;
+  }
+): Promise<{ success: boolean; message?: string; expiresAt?: string; awaitingMode?: string }> {
+  try {
+    const res = await fetch(`${API_BASE_URL}/bookings.php`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'X-Customer-Id': String(customerId),
+      },
+      body: JSON.stringify({
+        action: 'set_awaiting_expiry',
+        id: bookingId,
+        customer_id: customerId,
+        mode: options.mode,
+        countdown_minutes: options.countdownMinutes,
+        schedule_slot: options.scheduleSlot,
+      }),
+    });
+    const json = await res.json().catch(() => null);
+    if (res.ok && json?.success) {
+      invalidateBookingsCache(customerId);
+      return {
+        success: true,
+        message: json.message,
+        expiresAt: json.data?.expires_at || undefined,
+        awaitingMode: json.data?.awaiting_mode || options.mode,
+      };
+    }
+    return {
+      success: false,
+      message: json?.message || 'Could not update awaiting expiry timer.',
+    };
+  } catch (e) {
+    console.log('[API] setBookingAwaitingExpiryApi error:', e);
+    return { success: false, message: 'Network error setting awaiting timer.' };
+  }
+}
+
+export async function reapplyBookingApi(
+  bookingId: number,
+  customerId: number
+): Promise<{ success: boolean; message?: string }> {
+  try {
+    const res = await fetch(`${API_BASE_URL}/bookings.php`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'X-Customer-Id': String(customerId),
+      },
+      body: JSON.stringify({
+        action: 'reapply_booking',
+        id: bookingId,
+        customer_id: customerId,
+      }),
+    });
+    const json = await res.json().catch(() => null);
+    if (res.ok && json?.success) {
+      invalidateBookingsCache(customerId);
+      return { success: true, message: json.message };
+    }
+    return {
+      success: false,
+      message: json?.message || 'Could not re-send live request.',
+    };
+  } catch (e) {
+    console.log('[API] reapplyBookingApi error:', e);
+    return { success: false, message: 'Network error re-sending request.' };
+  }
 }
 
 export interface EditBookingPayload {

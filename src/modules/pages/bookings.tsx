@@ -63,6 +63,8 @@ export interface BookingItem {
   notes?: string;
   createdAt?: string;
   updatedAt?: string;
+  expiresAt?: string;
+  awaitingMode?: string;
 }
 
 interface ServicePackage {
@@ -770,6 +772,20 @@ export const Bookings = React.memo(function Bookings({
                     />
                     <Text style={[styles.compactMetaText, { color: activeTheme.textSecondary }]} numberOfLines={1}>
                       Provider: <Text style={{ color: activeTheme.textPrimary, fontWeight: '600' }}>{booking.providerName}</Text>
+                    </Text>
+                  </View>
+                ) : null}
+
+                {s === 'pending' && booking.expiresAt ? (
+                  <View style={styles.compactMetaRow}>
+                    <MaterialCommunityIcons
+                      name="timer-sand"
+                      size={14}
+                      color="#FF9F0A"
+                      style={{ marginRight: 6 }}
+                    />
+                    <Text style={[styles.compactMetaText, { color: '#FF9F0A', fontWeight: '600' }]} numberOfLines={1}>
+                      Awaiting approval • Auto-cancels {booking.expiresAt}
                     </Text>
                   </View>
                 ) : null}

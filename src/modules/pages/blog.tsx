@@ -15,6 +15,7 @@ import {
 } from 'react-native';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { GlassCard } from '../../components/GlassCard';
+import { KeyboardView } from '../../components/KeyboardView';
 import {
   fetchBlogPostsFromApi,
   likeBlogPostApi,
@@ -102,7 +103,7 @@ export function Blog({ theme, activeTheme, onBack }: BlogProps) {
   };
 
   return (
-    <View style={styles.container}>
+    <KeyboardView style={styles.container}>
       {/* Header Bar */}
       <View style={[styles.headerRow, { borderBottomColor: activeTheme.cardBorder }]}>
         <TouchableOpacity
@@ -120,7 +121,7 @@ export function Blog({ theme, activeTheme, onBack }: BlogProps) {
         </View>
       </View>
 
-      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
         {/* Search Bar */}
         <View style={[styles.searchBarWrap, { backgroundColor: activeTheme.inputBg, borderColor: activeTheme.cardBorder }]}>
           <MaterialCommunityIcons name="magnify" size={20} color={activeTheme.iconColor} style={{ marginRight: 8 }} />
@@ -376,7 +377,7 @@ export function Blog({ theme, activeTheme, onBack }: BlogProps) {
           </View>
         )}
       </Modal>
-    </View>
+    </KeyboardView>
   );
 }
 

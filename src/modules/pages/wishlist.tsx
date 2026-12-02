@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { GlassCard } from '../../components/GlassCard';
+import { KeyboardView } from '../../components/KeyboardView';
 import { ListingSkeleton } from '../../components/SkeletonLoader';
 
 interface ServicePackage {
@@ -104,9 +105,11 @@ export function Wishlist({
   }
 
   return (
+    <KeyboardView style={{ flex: 1 }}>
     <ScrollView
       contentContainerStyle={styles.scrollContent}
       showsVerticalScrollIndicator={false}
+      keyboardShouldPersistTaps="handled"
       refreshControl={
         <RefreshControl
           refreshing={refreshing}
@@ -297,6 +300,7 @@ export function Wishlist({
         </View>
       )}
     </ScrollView>
+    </KeyboardView>
   );
 }
 

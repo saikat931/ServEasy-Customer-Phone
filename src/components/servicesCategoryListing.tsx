@@ -10,6 +10,7 @@ import {
 } from 'react-native';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { GlassCard } from './GlassCard';
+import { KeyboardView } from './KeyboardView';
 import { ListingSkeleton } from './SkeletonLoader';
 
 interface ServicePackage {
@@ -169,7 +170,7 @@ export const ServicesCategoryListing = React.memo(function ServicesCategoryListi
   ].filter(Boolean).length;
 
   return (
-    <View style={styles.listingScreenContainer}>
+    <KeyboardView style={styles.listingScreenContainer}>
       {/* CUSTOM LISTING HEADER WITH STANDARD SCREEN PADDING */}
       <View style={styles.listingHeaderRow}>
         <TouchableOpacity
@@ -515,6 +516,7 @@ export const ServicesCategoryListing = React.memo(function ServicesCategoryListi
           showsVerticalScrollIndicator={false}
           scrollEventThrottle={16}
           nestedScrollEnabled={true}
+          keyboardShouldPersistTaps="handled"
           refreshControl={
             onRefresh ? (
               <RefreshControl
@@ -641,7 +643,7 @@ export const ServicesCategoryListing = React.memo(function ServicesCategoryListi
           )}
         </ScrollView>
       )}
-    </View>
+    </KeyboardView>
   );
 }, (prevProps, nextProps) => {
   return (

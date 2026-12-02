@@ -9,7 +9,6 @@ import {
   Alert,
   Modal,
   TextInput,
-  KeyboardAvoidingView,
   Platform,
   ActivityIndicator,
   RefreshControl,
@@ -17,6 +16,7 @@ import {
 } from 'react-native';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { GlassCard } from '../../components/GlassCard';
+import { KeyboardView } from '../../components/KeyboardView';
 import {
   fetchFullUserProfileApi,
   updateUserProfileApi,
@@ -722,10 +722,14 @@ export const Profile = React.memo(function Profile({
         transparent={true}
         onRequestClose={() => setEditModalVisible(false)}
       >
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          style={styles.modalOverlay}
-        >
+        <KeyboardView style={styles.modalOverlay}>
+          <ScrollView
+            style={{ width: '100%' }}
+            contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', alignItems: 'center' }}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+            bounces={false}
+          >
           <View style={[styles.addressModalCard, { backgroundColor: activeTheme.modalBg, borderColor: activeTheme.cardBorder }]}>
             <View style={styles.addressModalHeader}>
               <View>
@@ -800,7 +804,8 @@ export const Profile = React.memo(function Profile({
               </TouchableOpacity>
             </View>
           </View>
-        </KeyboardAvoidingView>
+          </ScrollView>
+        </KeyboardView>
       </Modal>
 
       {/* ADD NEW ADDRESS MODAL (Saves to serveasy.user_addresses) */}
@@ -810,10 +815,14 @@ export const Profile = React.memo(function Profile({
         transparent={true}
         onRequestClose={() => setAddModalVisible(false)}
       >
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          style={styles.modalOverlay}
-        >
+        <KeyboardView style={styles.modalOverlay}>
+          <ScrollView
+            style={{ width: '100%' }}
+            contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', alignItems: 'center' }}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+            bounces={false}
+          >
           <View style={[styles.addressModalCard, { backgroundColor: activeTheme.modalBg, borderColor: activeTheme.cardBorder }]}>
             <View style={styles.addressModalHeader}>
               <View>
@@ -1052,7 +1061,8 @@ export const Profile = React.memo(function Profile({
               </TouchableOpacity>
             </View>
           </View>
-        </KeyboardAvoidingView>
+          </ScrollView>
+        </KeyboardView>
       </Modal>
 
       {/* PRETTY DELETE ADDRESS CONFIRMATION MODAL */}

@@ -15,6 +15,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { GlassCard } from '../../components/GlassCard';
+import { KeyboardView } from '../../components/KeyboardView';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 interface Transaction {
@@ -252,6 +253,7 @@ export function Payment({ theme, activeTheme, onBack, refreshing, onRefresh }: P
       <ScrollView
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#0084FF" colors={['#0084FF']} />
         }
@@ -465,7 +467,7 @@ export function Payment({ theme, activeTheme, onBack, refreshing, onRefresh }: P
         transparent={true}
         onRequestClose={() => setAddMethodModal(false)}
       >
-        <View style={styles.modalOverlay}>
+        <KeyboardView style={styles.modalOverlay}>
           <GlassCard
             theme={theme}
             style={[styles.modalCard, { backgroundColor: activeTheme.modalBg }]}
@@ -479,7 +481,7 @@ export function Payment({ theme, activeTheme, onBack, refreshing, onRefresh }: P
               </TouchableOpacity>
             </View>
 
-            <ScrollView contentContainerStyle={styles.modalContent} showsVerticalScrollIndicator={false}>
+            <ScrollView contentContainerStyle={styles.modalContent} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
               {/* Type selector */}
               <Text style={[styles.inputLabel, { color: activeTheme.textSecondary }]}>Select Type</Text>
               <View style={styles.typeRow}>
@@ -587,7 +589,7 @@ export function Payment({ theme, activeTheme, onBack, refreshing, onRefresh }: P
               )}
             </ScrollView>
           </GlassCard>
-        </View>
+        </KeyboardView>
       </Modal>
     </View>
   );

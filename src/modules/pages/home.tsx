@@ -42,6 +42,7 @@ import { BottomNavbar } from '../../navigation/BottomNavbar';
 import { Sidebar } from '../../navigation/Sidebar';
 import { Splash } from '../../components/Splash';
 import { GlassCard } from '../../components/GlassCard';
+import { KeyboardView } from '../../components/KeyboardView';
 import { AboutModal } from '../../components/AboutModal';
 import { AuthModal } from '../../components/AuthModal';
 import { LogoutModal } from '../../components/LogoutModal';
@@ -1262,7 +1263,7 @@ export function Home() {
   }
 
   return (
-    <View style={styles.appContainer}>
+    <KeyboardView style={styles.appContainer}>
       {/* Fullscreen Gradient Background */}
       <LinearGradient
         colors={activeTheme.gradientColors}
@@ -1920,10 +1921,7 @@ export function Home() {
         transparent={true}
         onRequestClose={() => setBookingModalVisible(false)}
       >
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          style={styles.modalOverlay}
-        >
+        <KeyboardView style={styles.modalOverlay}>
           <View style={[styles.modalContentContainer, { backgroundColor: activeTheme.modalBg }]}>
             {/* HEADER */}
             <View style={[styles.modalHeader, { borderBottomColor: activeTheme.cardBorder }]}>
@@ -1944,7 +1942,7 @@ export function Home() {
 
             {!isSuccessState ? (
               /* FORM SCREEN STATE */
-              <ScrollView contentContainerStyle={styles.formContainer} showsVerticalScrollIndicator={false}>
+              <ScrollView contentContainerStyle={styles.formContainer} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
                 {selectedService && (
                   <View style={styles.formSection}>
                     <Text style={[styles.formLabel, { color: activeTheme.textSecondary }]}>Choose Service Option</Text>
@@ -2344,7 +2342,7 @@ export function Home() {
               </View>
             )}
           </View>
-        </KeyboardAvoidingView>
+        </KeyboardView>
       </Modal>
 
       {/* PHONE NOTIFICATION STYLE FLOATING POPUP BANNER */}
@@ -2358,7 +2356,7 @@ export function Home() {
           onClose={() => setNotificationBanner(null)}
         />
       )}
-    </View>
+    </KeyboardView>
   );
 }
 
@@ -2655,6 +2653,7 @@ const HomeFeed = React.memo(function HomeFeed({
       showsVerticalScrollIndicator={false}
       scrollEventThrottle={16}
       nestedScrollEnabled={true}
+      keyboardShouldPersistTaps="handled"
       refreshControl={
         <RefreshControl
           refreshing={refreshing}

@@ -10,11 +10,11 @@ import {
   Linking,
   Alert,
   ActivityIndicator,
-  KeyboardAvoidingView,
   Platform
 } from 'react-native';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { GlassCard } from '../../components/GlassCard';
+import { KeyboardView } from '../../components/KeyboardView';
 import { submitContactMessageApi, ContactMessagePayload } from '../../services/api';
 
 interface ContactProps {
@@ -140,7 +140,7 @@ export function Contact({ theme, activeTheme, onBack, defaultOrderRef }: Contact
   };
 
   return (
-    <View style={styles.container}>
+    <KeyboardView style={styles.container}>
       {/* Top Bar */}
       <View style={[styles.headerRow, { borderBottomColor: activeTheme.cardBorder }]}>
         <TouchableOpacity
@@ -158,7 +158,7 @@ export function Contact({ theme, activeTheme, onBack, defaultOrderRef }: Contact
         </View>
       </View>
 
-      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
         {/* Quick Contact Cards Grid */}
         <View style={styles.quickContactRow}>
           <TouchableOpacity
@@ -478,7 +478,7 @@ export function Contact({ theme, activeTheme, onBack, defaultOrderRef }: Contact
           </View>
         )}
       </Modal>
-    </View>
+    </KeyboardView>
   );
 }
 

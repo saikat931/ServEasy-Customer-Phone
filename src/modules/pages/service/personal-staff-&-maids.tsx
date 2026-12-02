@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { LinearGradient } from 'expo-linear-gradient';
+import { KeyboardView } from '../../../components/KeyboardView';
 import { ServiceWizardSkeleton } from '../../../components/SkeletonLoader';
 import {
   StaffSpecialization,
@@ -242,7 +243,7 @@ export const PersonalStaffMaids: React.FC<PersonalStaffMaidsProps> = ({
   }
 
   return (
-    <View style={styles.container}>
+    <KeyboardView style={styles.container}>
       {/* ── TOP NAV BAR ── */}
       <View style={[styles.header, { borderBottomColor: activeTheme.cardBorder }]}>
         <TouchableOpacity
@@ -284,6 +285,7 @@ export const PersonalStaffMaids: React.FC<PersonalStaffMaidsProps> = ({
       <ScrollView
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
       >
         {/* ========================================================
             STEP 1: CHOOSE SERVICE SPECIALIZATION
@@ -951,7 +953,7 @@ export const PersonalStaffMaids: React.FC<PersonalStaffMaidsProps> = ({
           </TouchableOpacity>
         )}
       </View>
-    </View>
+    </KeyboardView>
   );
 };
 

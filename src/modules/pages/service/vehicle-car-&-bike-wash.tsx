@@ -36,6 +36,7 @@ import {
 } from 'react-native';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { LinearGradient } from 'expo-linear-gradient';
+import { KeyboardView } from '../../../components/KeyboardView';
 import { ServiceWizardSkeleton } from '../../../components/SkeletonLoader';
 import {
   VehicleWashProvider,
@@ -1161,7 +1162,7 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
   }
 
   return (
-    <View style={styles.container}>
+    <KeyboardView style={styles.container}>
       {/* ── TOP NAV BAR ── */}
       <View style={[styles.header, { borderBottomColor: activeTheme.cardBorder }]}>
         {currentStep === 10 ? (
@@ -1205,6 +1206,7 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
       <ScrollView
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
       >
         {/* ========================================================
             STEP 1: SELECT VEHICLE TYPE
@@ -2665,13 +2667,22 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
                 animationType="fade"
                 onRequestClose={() => setAwaitingModalVisible(false)}
               >
-                <View style={{
+                <KeyboardView style={{
                   flex: 1,
                   backgroundColor: 'rgba(5, 8, 16, 0.82)',
-                  justifyContent: 'center',
-                  alignItems: 'center',
-                  padding: 18,
                 }}>
+                  <ScrollView
+                    style={{ flex: 1 }}
+                    contentContainerStyle={{
+                      flexGrow: 1,
+                      justifyContent: 'center',
+                      alignItems: 'center',
+                      padding: 18,
+                    }}
+                    keyboardShouldPersistTaps="handled"
+                    showsVerticalScrollIndicator={false}
+                    bounces={false}
+                  >
                   <View style={{
                     width: '100%',
                     maxWidth: 400,
@@ -2897,7 +2908,8 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
                       </Text>
                     </TouchableOpacity>
                   </View>
-                </View>
+                  </ScrollView>
+                </KeyboardView>
               </Modal>
 
               {/* PRETTY SOLID CANCEL BOOKING MODAL */}
@@ -3424,7 +3436,7 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
           </TouchableOpacity>
         )}
       </View>
-    </View>
+    </KeyboardView>
   );
 };
 

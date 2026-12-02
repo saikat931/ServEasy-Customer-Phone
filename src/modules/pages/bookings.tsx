@@ -9,7 +9,6 @@ import {
   Alert,
   Modal,
   TextInput,
-  KeyboardAvoidingView,
   Platform,
   ActivityIndicator,
   Image,
@@ -17,6 +16,7 @@ import {
 } from 'react-native';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { GlassCard } from '../../components/GlassCard';
+import { KeyboardView } from '../../components/KeyboardView';
 import { BookingsSkeleton } from '../../components/SkeletonLoader';
 import {
   createRazorpayOrderApi,
@@ -1513,10 +1513,14 @@ export const Bookings = React.memo(function Bookings({
         transparent={true}
         onRequestClose={() => setReviewModalVisible(false)}
       >
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          style={styles.modalOverlay}
-        >
+        <KeyboardView style={styles.modalOverlay}>
+          <ScrollView
+            style={{ width: '100%' }}
+            contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', alignItems: 'center' }}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+            bounces={false}
+          >
           <View style={[styles.reviewModalCard, { backgroundColor: activeTheme.modalBg, borderColor: activeTheme.cardBorder }]}>
             <View style={styles.reviewModalHeader}>
               <View>
@@ -1588,7 +1592,8 @@ export const Bookings = React.memo(function Bookings({
               </TouchableOpacity>
             </View>
           </View>
-        </KeyboardAvoidingView>
+          </ScrollView>
+        </KeyboardView>
       </Modal>
 
       {/* ══════════════════════════════════════════════════════════════════════════
@@ -1600,10 +1605,14 @@ export const Bookings = React.memo(function Bookings({
         transparent={true}
         onRequestClose={() => setCancelModalBooking(null)}
       >
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          style={styles.modalOverlay}
-        >
+        <KeyboardView style={styles.modalOverlay}>
+          <ScrollView
+            style={{ width: '100%' }}
+            contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', alignItems: 'center' }}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+            bounces={false}
+          >
           {cancelModalBooking && (
             <View style={[styles.customModalCard, { backgroundColor: activeTheme.modalBg, borderColor: activeTheme.cardBorder }]}>
               {/* Header */}
@@ -1700,7 +1709,8 @@ export const Bookings = React.memo(function Bookings({
               </View>
             </View>
           )}
-        </KeyboardAvoidingView>
+          </ScrollView>
+        </KeyboardView>
       </Modal>
 
       {/* ══════════════════════════════════════════════════════════════════════════
@@ -1712,10 +1722,7 @@ export const Bookings = React.memo(function Bookings({
         transparent={true}
         onRequestClose={() => setEditModalBooking(null)}
       >
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          style={styles.modalOverlay}
-        >
+        <KeyboardView style={styles.modalOverlay}>
           {editModalBooking && (
             <View style={[styles.editModalCard, { backgroundColor: activeTheme.modalBg, borderColor: activeTheme.cardBorder }]}>
               {/* Header */}
@@ -1739,7 +1746,7 @@ export const Bookings = React.memo(function Bookings({
                 </Text>
               </View>
 
-              <ScrollView showsVerticalScrollIndicator={false} style={{ maxHeight: 380, marginVertical: 8 }}>
+              <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={{ maxHeight: 380, marginVertical: 8 }}>
                 {/* Sensitive Fields (Require Re-Approval) */}
                 <Text style={[styles.formSectionHeader, { color: '#0084FF' }]}>
                   Schedule & Location (Triggers Live Re-approval)
@@ -1905,7 +1912,7 @@ export const Bookings = React.memo(function Bookings({
               </View>
             </View>
           )}
-        </KeyboardAvoidingView>
+        </KeyboardView>
       </Modal>
 
       {/* ══════════════════════════════════════════════════════════════════════════

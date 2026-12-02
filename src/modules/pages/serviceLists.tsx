@@ -13,6 +13,7 @@ import {
 } from 'react-native';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { GlassCard } from '../../components/GlassCard';
+import { KeyboardView } from '../../components/KeyboardView';
 import { ListingSkeleton } from '../../components/SkeletonLoader';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
@@ -187,7 +188,7 @@ export const ServiceLists = React.memo(function ServiceLists({
   }
 
   return (
-    <View style={styles.container}>
+    <KeyboardView style={styles.container}>
       {/* ── Header ── */}
       <View style={styles.header}>
         <View>
@@ -397,6 +398,7 @@ export const ServiceLists = React.memo(function ServiceLists({
         keyExtractor={item => item.id}
         key={viewMode}
         numColumns={viewMode === 'grid' ? 2 : 1}
+        keyboardShouldPersistTaps="handled"
         contentContainerStyle={[
           styles.listContent,
           viewMode === 'grid' && styles.gridContent,
@@ -445,7 +447,7 @@ export const ServiceLists = React.memo(function ServiceLists({
             )
         }
       />
-    </View>
+    </KeyboardView>
   );
 }, (prevProps, nextProps) => {
   return (

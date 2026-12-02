@@ -588,16 +588,10 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
     if (ok) {
       setCancelModalVisible(false);
       setRadarStatus('cancelled');
-      setResultModal({
-        visible: true,
-        variant: 'cancelled',
-        title: 'Booking Cancelled',
-        message: `Your request to ${selectedProvider?.businessName || 'the provider'} has been cancelled.`,
-        badgeText: confirmedBookingId || undefined,
-        redirectingHome: true,
-      });
-      if (autoHomeTimerRef.current) clearTimeout(autoHomeTimerRef.current);
-      autoHomeTimerRef.current = setTimeout(goHomeWithCleanWizard, 1500);
+      setBookingDbId(null);
+      setConfirmedBookingId('');
+      setIsSwitchingProvider(true);
+      setCurrentStep(3);
     } else {
       setCancelModalVisible(false);
       setResultModal({
@@ -2953,11 +2947,11 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
                       Cancel Booking Request?
                     </Text>
                     <Text style={{ fontSize: 13, color: activeTheme.textSecondary, textAlign: 'center', lineHeight: 19, marginBottom: 16 }}>
-                      Are you sure you want to cancel your request with{' '}
+                      Cancel your request with{' '}
                       <Text style={{ fontWeight: '700', color: activeTheme.textPrimary }}>
                         {selectedProvider?.businessName || 'this provider'}
                       </Text>
-                      ?
+                      {' '}and choose another provider? Your details stay saved.
                     </Text>
 
                     <View style={{

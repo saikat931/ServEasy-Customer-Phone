@@ -222,6 +222,7 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
   const [bookingDbId, setBookingDbId] = useState<number | null>(null);
   const [isSwitchingProvider, setIsSwitchingProvider] = useState(false);
   const [actionBusy, setActionBusy] = useState<'cancel' | 'reapply' | 'switch' | 'awaiting' | null>(null);
+  const [cancelModalVisible, setCancelModalVisible] = useState(false);
   const [awaitingModalVisible, setAwaitingModalVisible] = useState(false);
   const [awaitingPresetMinutes, setAwaitingPresetMinutes] = useState<number>(30);
   const [customHoursInput, setCustomHoursInput] = useState<string>('0');
@@ -542,34 +543,27 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
 
   const handleCancelLiveBooking = () => {
     if (!bookingDbId || actionBusy) return;
-    Alert.alert(
-      'Cancel Booking Request?',
-      `Are you sure you want to cancel your request to ${selectedProvider?.businessName || 'this provider'}?`,
-      [
-        { text: 'Keep Request', style: 'cancel' },
-        {
-          text: 'Cancel Booking',
-          style: 'destructive',
-          onPress: async () => {
-            setActionBusy('cancel');
-            const ok = await cancelBookingApi(
-              bookingDbId,
-              currentUser?.id || 8,
-              'Cancelled by customer during confirmation'
-            );
-            setActionBusy(null);
-            if (ok) {
-              setRadarStatus('cancelled');
-              setBookingDbId(null);
-              Alert.alert('Booking Cancelled', 'Your booking request has been cancelled.');
-              onBack();
-            } else {
-              Alert.alert('Cancel Failed', 'Could not cancel booking right now. Please try again.');
-            }
-          },
-        },
-      ]
+    setCancelModalVisible(true);
+  };
+
+  const confirmCancelLiveBooking = async () => {
+    if (!bookingDbId || actionBusy) return;
+    setActionBusy('cancel');
+    const ok = await cancelBookingApi(
+      bookingDbId,
+      currentUser?.id || 8,
+      'Cancelled by customer during confirmation'
     );
+    setActionBusy(null);
+    if (ok) {
+      setCancelModalVisible(false);
+      setRadarStatus('cancelled');
+      setBookingDbId(null);
+      Alert.alert('Booking Cancelled', 'Your booking request has been cancelled.');
+      onBack();
+    } else {
+      Alert.alert('Cancel Failed', 'Could not cancel booking right now. Please try again.');
+    }
   };
 
   const handleReapplyLiveBooking = async () => {
@@ -2250,6 +2244,9 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
             minute: '2-digit',
           });
           const scheduledDeadline = getScheduledDeadlinePreview();
+          const modalBg = theme === 'dark' ? '#121621' : '#FFFFFF';
+          const modalSurface = theme === 'dark' ? '#1B2130' : '#F3F5FA';
+          const modalBorder = theme === 'dark' ? 'rgba(255,255,255,0.12)' : 'rgba(15,23,42,0.10)';
 
           return (
             <View style={styles.stepContainer}>
@@ -2261,7 +2258,7 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
                 <Text style={{ fontWeight: '700', color: '#0084FF' }}>
                   {selectedProvider?.businessName || 'the provider'}
                 </Text>{' '}
-                — {isTimedOut ? 'live 30s confirmation window ended.' : 'waiting for live confirmation.'}
+                — waiting for confirmation.
               </Text>
 
               <View style={[styles.radarContainer, { backgroundColor: activeTheme.cardBg, borderColor: activeTheme.cardBorder }]}>
@@ -2365,30 +2362,14 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
                   </View>
                 </View>
 
-                {/* Live 30s Window & Elapsed Timer */}
+                {/* Waiting Elapsed Timer (No countdown / pause clutter) */}
                 <View style={styles.radarTimerBox}>
                   <MaterialCommunityIcons name="clock-outline" size={14} color={statusAccent} />
                   <Text style={[styles.radarTimerText, { color: activeTheme.textSecondary }]}>
-                    {radarStatus === 'searching' ? (
-                      <>
-                        Live window:{' '}
-                        <Text style={{ fontWeight: '800', color: '#0084FF' }}>
-                          00:{remainingSecsLabel}
-                        </Text>
-                        {' '}left • Elapsed {formattedTimer}
-                      </>
-                    ) : isTimedOut ? (
-                      <Text style={{ fontWeight: '700', color: '#FF9F0A' }}>
-                        30s live acceptance paused • Choose an action below
-                      </Text>
-                    ) : (
-                      <>
-                        Waiting elapsed:{' '}
-                        <Text style={{ fontWeight: '800', color: activeTheme.textPrimary }}>
-                          {formattedTimer}
-                        </Text>
-                      </>
-                    )}
+                    Waiting elapsed:{' '}
+                    <Text style={{ fontWeight: '800', color: activeTheme.textPrimary }}>
+                      {formattedTimer}
+                    </Text>
                   </Text>
                 </View>
 
@@ -2401,7 +2382,7 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
                     : radarStatus === 'cancelled'
                     ? 'Booking Cancelled'
                     : isTimedOut
-                    ? 'No Instant Response (30s)'
+                    ? 'Awaiting Action'
                     : 'Awaiting Provider Response...'}
                 </Text>
                 <Text style={[styles.radarStatusSub, { color: activeTheme.textSecondary }]}>
@@ -2412,11 +2393,11 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
                     : radarStatus === 'cancelled'
                     ? 'This booking request has been cancelled.'
                     : isTimedOut
-                    ? 'You can ping the provider again, keep the request active with an auto-cancel timer, switch provider, or cancel.'
+                    ? 'The provider has not responded yet. Retry sending the request, keep it awaiting offline, switch provider, or cancel.'
                     : 'The service provider has been instantly notified of your wash request and schedule.'}
                 </Text>
 
-                {/* LIVE 0–30s CONTROLS: Cancel always works; Awaiting faded/disabled until 30s */}
+                {/* LIVE 0–30s CONTROLS: Cancel always works; Awaiting faded/disabled until 30s (no countdown label) */}
                 {radarStatus === 'searching' && (
                   <View style={{ width: '100%', flexDirection: 'row', gap: 10, marginTop: 18 }}>
                     <TouchableOpacity
@@ -2467,7 +2448,7 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
                     >
                       <MaterialCommunityIcons name="timer-sand" size={16} color={activeTheme.textSecondary} />
                       <Text style={{ color: activeTheme.textSecondary, fontWeight: '700', fontSize: 12 }}>
-                        Keep Awaiting ({liveRemaining}s)
+                        Keep Awaiting
                       </Text>
                     </TouchableOpacity>
                   </View>
@@ -2617,7 +2598,7 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
                 )}
               </View>
 
-              {/* AWAITING COUNTDOWN TIMER MODAL */}
+              {/* PRETTY SOLID AWAITING COUNTDOWN MODAL */}
               <Modal
                 transparent
                 visible={awaitingModalVisible}
@@ -2626,34 +2607,66 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
               >
                 <View style={{
                   flex: 1,
-                  backgroundColor: 'rgba(0,0,0,0.7)',
+                  backgroundColor: 'rgba(5, 8, 16, 0.82)',
                   justifyContent: 'center',
                   alignItems: 'center',
-                  padding: 20,
+                  padding: 18,
                 }}>
                   <View style={{
                     width: '100%',
                     maxWidth: 400,
-                    backgroundColor: activeTheme.cardBg,
+                    backgroundColor: modalBg,
                     borderWidth: 1,
-                    borderColor: activeTheme.cardBorder,
-                    borderRadius: 20,
-                    padding: 20,
+                    borderColor: modalBorder,
+                    borderRadius: 24,
+                    padding: 22,
+                    shadowColor: '#000',
+                    shadowOffset: { width: 0, height: 14 },
+                    shadowOpacity: 0.45,
+                    shadowRadius: 24,
+                    elevation: 16,
                   }}>
-                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                        <MaterialCommunityIcons name="timer-cog-outline" size={22} color="#FF9F0A" />
-                        <Text style={{ fontSize: 17, fontWeight: '800', color: activeTheme.textPrimary }}>
-                          Set Awaiting Countdown
-                        </Text>
+                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, flex: 1 }}>
+                        <View style={{
+                          width: 44,
+                          height: 44,
+                          borderRadius: 14,
+                          backgroundColor: 'rgba(255, 159, 10, 0.16)',
+                          borderWidth: 1,
+                          borderColor: 'rgba(255, 159, 10, 0.4)',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                        }}>
+                          <MaterialCommunityIcons name="timer-cog-outline" size={22} color="#FF9F0A" />
+                        </View>
+                        <View style={{ flex: 1 }}>
+                          <Text style={{ fontSize: 17, fontWeight: '800', color: activeTheme.textPrimary }}>
+                            Keep Request Awaiting
+                          </Text>
+                          <Text style={{ fontSize: 11.5, color: activeTheme.textSecondary, marginTop: 1 }}>
+                            To {selectedProvider?.businessName || 'Service Provider'}
+                          </Text>
+                        </View>
                       </View>
-                      <TouchableOpacity onPress={() => setAwaitingModalVisible(false)} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
-                        <MaterialCommunityIcons name="close" size={20} color={activeTheme.textSecondary} />
+                      <TouchableOpacity
+                        onPress={() => setAwaitingModalVisible(false)}
+                        hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                        style={{
+                          width: 32,
+                          height: 32,
+                          borderRadius: 16,
+                          backgroundColor: modalSurface,
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                        }}
+                      >
+                        <MaterialCommunityIcons name="close" size={18} color={activeTheme.textSecondary} />
                       </TouchableOpacity>
                     </View>
 
                     <Text style={{ fontSize: 12.5, color: activeTheme.textSecondary, lineHeight: 18, marginBottom: 14 }}>
-                      Send this booking offline to <Text style={{ fontWeight: '700', color: activeTheme.textPrimary }}>{selectedProvider?.businessName}</Text>. Choose how long to keep the request active before auto-cancelling.
+                      Keep your request pending offline. Pick how long to wait before it automatically cancels:
                     </Text>
 
                     {/* Preset Duration Chips */}
@@ -2671,15 +2684,15 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
                             key={opt.label}
                             onPress={() => setAwaitingPresetMinutes(opt.mins)}
                             style={{
-                              paddingHorizontal: 12,
-                              paddingVertical: 8,
-                              borderRadius: 10,
-                              borderWidth: 1,
-                              borderColor: active ? '#FF9F0A' : activeTheme.cardBorder,
-                              backgroundColor: active ? 'rgba(255, 159, 10, 0.18)' : activeTheme.inputBg,
+                              paddingHorizontal: 14,
+                              paddingVertical: 9,
+                              borderRadius: 12,
+                              borderWidth: 1.5,
+                              borderColor: active ? '#FF9F0A' : modalBorder,
+                              backgroundColor: active ? 'rgba(255, 159, 10, 0.20)' : modalSurface,
                             }}
                           >
-                            <Text style={{ fontSize: 12, fontWeight: '700', color: active ? '#FF9F0A' : activeTheme.textPrimary }}>
+                            <Text style={{ fontSize: 12.5, fontWeight: '700', color: active ? '#FF9F0A' : activeTheme.textPrimary }}>
                               {opt.label}
                             </Text>
                           </TouchableOpacity>
@@ -2689,9 +2702,18 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
 
                     {/* Custom Hours + Minutes Input */}
                     {awaitingPresetMinutes === -1 && (
-                      <View style={{ flexDirection: 'row', gap: 10, marginBottom: 14 }}>
+                      <View style={{
+                        flexDirection: 'row',
+                        gap: 10,
+                        marginBottom: 14,
+                        backgroundColor: modalSurface,
+                        padding: 12,
+                        borderRadius: 14,
+                        borderWidth: 1,
+                        borderColor: modalBorder,
+                      }}>
                         <View style={{ flex: 1 }}>
-                          <Text style={{ fontSize: 11, fontWeight: '600', color: activeTheme.textSecondary, marginBottom: 4 }}>
+                          <Text style={{ fontSize: 11, fontWeight: '700', color: activeTheme.textSecondary, marginBottom: 5 }}>
                             Hours
                           </Text>
                           <TextInput
@@ -2701,19 +2723,20 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
                             placeholder="0"
                             placeholderTextColor={activeTheme.textSecondary}
                             style={{
-                              backgroundColor: activeTheme.inputBg,
+                              backgroundColor: modalBg,
                               borderWidth: 1,
-                              borderColor: activeTheme.cardBorder,
+                              borderColor: modalBorder,
                               borderRadius: 10,
                               paddingHorizontal: 12,
                               paddingVertical: 9,
                               color: activeTheme.textPrimary,
                               fontWeight: '700',
+                              fontSize: 14,
                             }}
                           />
                         </View>
                         <View style={{ flex: 1 }}>
-                          <Text style={{ fontSize: 11, fontWeight: '600', color: activeTheme.textSecondary, marginBottom: 4 }}>
+                          <Text style={{ fontSize: 11, fontWeight: '700', color: activeTheme.textSecondary, marginBottom: 5 }}>
                             Minutes
                           </Text>
                           <TextInput
@@ -2723,14 +2746,15 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
                             placeholder="45"
                             placeholderTextColor={activeTheme.textSecondary}
                             style={{
-                              backgroundColor: activeTheme.inputBg,
+                              backgroundColor: modalBg,
                               borderWidth: 1,
-                              borderColor: activeTheme.cardBorder,
+                              borderColor: modalBorder,
                               borderRadius: 10,
                               paddingHorizontal: 12,
                               paddingVertical: 9,
                               color: activeTheme.textPrimary,
                               fontWeight: '700',
+                              fontSize: 14,
                             }}
                           />
                         </View>
@@ -2739,17 +2763,20 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
 
                     {/* Auto-cancel Preview Box */}
                     <View style={{
-                      backgroundColor: 'rgba(255, 159, 10, 0.10)',
-                      borderRadius: 10,
-                      padding: 10,
+                      backgroundColor: modalSurface,
+                      borderWidth: 1,
+                      borderColor: 'rgba(255, 159, 10, 0.32)',
+                      borderRadius: 12,
+                      padding: 12,
                       marginBottom: 16,
                       flexDirection: 'row',
                       alignItems: 'center',
-                      gap: 8,
+                      gap: 10,
                     }}>
-                      <MaterialCommunityIcons name="calendar-clock" size={16} color="#FF9F0A" />
-                      <Text style={{ flex: 1, fontSize: 12, color: activeTheme.textPrimary }}>
-                        Auto-cancels if not approved by <Text style={{ fontWeight: '700', color: '#FF9F0A' }}>{customDeadlineLabel}</Text>
+                      <MaterialCommunityIcons name="calendar-clock" size={18} color="#FF9F0A" />
+                      <Text style={{ flex: 1, fontSize: 12, color: activeTheme.textPrimary, lineHeight: 17 }}>
+                        Auto-cancels if not approved by{' '}
+                        <Text style={{ fontWeight: '800', color: '#FF9F0A' }}>{customDeadlineLabel}</Text>
                       </Text>
                     </View>
 
@@ -2758,21 +2785,34 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
                       onPress={() => handleConfirmAwaitingTimer('countdown')}
                       disabled={actionBusy !== null}
                       style={{
-                        backgroundColor: '#FF9F0A',
-                        borderRadius: 12,
-                        paddingVertical: 13,
-                        alignItems: 'center',
-                        justifyContent: 'center',
+                        borderRadius: 14,
+                        overflow: 'hidden',
                         marginBottom: 10,
                       }}
                     >
-                      {actionBusy === 'awaiting' ? (
-                        <ActivityIndicator size="small" color="#000" />
-                      ) : (
-                        <Text style={{ color: '#000', fontWeight: '800', fontSize: 13.5 }}>
-                          Confirm Timer & Keep Awaiting
-                        </Text>
-                      )}
+                      <LinearGradient
+                        colors={['#FF9F0A', '#FF7A00']}
+                        start={{ x: 0, y: 0 }}
+                        end={{ x: 1, y: 0 }}
+                        style={{
+                          paddingVertical: 14,
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          flexDirection: 'row',
+                          gap: 8,
+                        }}
+                      >
+                        {actionBusy === 'awaiting' ? (
+                          <ActivityIndicator size="small" color="#000" />
+                        ) : (
+                          <>
+                            <MaterialCommunityIcons name="check-circle-outline" size={18} color="#000" />
+                            <Text style={{ color: '#000', fontWeight: '800', fontSize: 13.5 }}>
+                              Confirm Timer & Keep Awaiting
+                            </Text>
+                          </>
+                        )}
+                      </LinearGradient>
                     </TouchableOpacity>
 
                     {/* Secondary: Skip Countdown (Auto-cancel after scheduled booking date & time) */}
@@ -2780,22 +2820,152 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
                       onPress={() => handleConfirmAwaitingTimer('scheduled')}
                       disabled={actionBusy !== null || !scheduledDeadline.isFuture}
                       style={{
-                        backgroundColor: activeTheme.inputBg,
-                        borderWidth: 1,
-                        borderColor: scheduledDeadline.isFuture ? '#0084FF' : activeTheme.cardBorder,
-                        borderRadius: 12,
-                        paddingVertical: 12,
+                        backgroundColor: modalSurface,
+                        borderWidth: 1.5,
+                        borderColor: scheduledDeadline.isFuture ? '#0084FF' : modalBorder,
+                        borderRadius: 14,
+                        paddingVertical: 13,
                         paddingHorizontal: 12,
                         alignItems: 'center',
                         opacity: scheduledDeadline.isFuture ? 1 : 0.45,
                       }}
                     >
-                      <Text style={{ color: scheduledDeadline.isFuture ? '#0084FF' : activeTheme.textSecondary, fontWeight: '700', fontSize: 12.5, textAlign: 'center' }}>
+                      <Text style={{ color: scheduledDeadline.isFuture ? '#0084FF' : activeTheme.textSecondary, fontWeight: '700', fontSize: 12.5, textAlign: 'center', lineHeight: 18 }}>
                         {scheduledDeadline.isFuture
-                          ? `Skip Countdown • Cancel After Booking Time (${scheduledDeadline.label})`
+                          ? `Skip Timer • Auto-Cancel After Slot (${scheduledDeadline.label})`
                           : `Booking Time Passed (${scheduledDeadline.label}) — Set Timer Above`}
                       </Text>
                     </TouchableOpacity>
+                  </View>
+                </View>
+              </Modal>
+
+              {/* PRETTY SOLID CANCEL BOOKING MODAL */}
+              <Modal
+                transparent
+                visible={cancelModalVisible}
+                animationType="fade"
+                onRequestClose={() => setCancelModalVisible(false)}
+              >
+                <View style={{
+                  flex: 1,
+                  backgroundColor: 'rgba(5, 8, 16, 0.82)',
+                  justifyContent: 'center',
+                  alignItems: 'center',
+                  padding: 20,
+                }}>
+                  <View style={{
+                    width: '100%',
+                    maxWidth: 380,
+                    backgroundColor: modalBg,
+                    borderWidth: 1,
+                    borderColor: modalBorder,
+                    borderRadius: 24,
+                    padding: 22,
+                    alignItems: 'center',
+                    shadowColor: '#000',
+                    shadowOffset: { width: 0, height: 14 },
+                    shadowOpacity: 0.45,
+                    shadowRadius: 24,
+                    elevation: 16,
+                  }}>
+                    <View style={{
+                      width: 60,
+                      height: 60,
+                      borderRadius: 30,
+                      backgroundColor: 'rgba(255, 69, 58, 0.14)',
+                      borderWidth: 1.5,
+                      borderColor: 'rgba(255, 69, 58, 0.45)',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      marginBottom: 14,
+                    }}>
+                      <MaterialCommunityIcons name="close-circle-outline" size={32} color="#FF453A" />
+                    </View>
+
+                    <Text style={{ fontSize: 18, fontWeight: '800', color: activeTheme.textPrimary, textAlign: 'center', marginBottom: 6 }}>
+                      Cancel Booking Request?
+                    </Text>
+                    <Text style={{ fontSize: 13, color: activeTheme.textSecondary, textAlign: 'center', lineHeight: 19, marginBottom: 16 }}>
+                      Are you sure you want to cancel your request with{' '}
+                      <Text style={{ fontWeight: '700', color: activeTheme.textPrimary }}>
+                        {selectedProvider?.businessName || 'this provider'}
+                      </Text>
+                      ?
+                    </Text>
+
+                    <View style={{
+                      width: '100%',
+                      backgroundColor: modalSurface,
+                      borderWidth: 1,
+                      borderColor: modalBorder,
+                      borderRadius: 14,
+                      padding: 12,
+                      marginBottom: 18,
+                      gap: 4,
+                    }}>
+                      <Text style={{ fontSize: 13, fontWeight: '700', color: activeTheme.textPrimary }}>
+                        {vehicleType} • {selectedPackage?.name || 'Service'}
+                      </Text>
+                      <Text style={{ fontSize: 12, color: activeTheme.textSecondary }}>
+                        {scheduleDate} • {selectedSlot}
+                      </Text>
+                    </View>
+
+                    <View style={{ width: '100%', flexDirection: 'row', gap: 10 }}>
+                      <TouchableOpacity
+                        onPress={() => setCancelModalVisible(false)}
+                        disabled={actionBusy === 'cancel'}
+                        style={{
+                          flex: 1,
+                          backgroundColor: modalSurface,
+                          borderWidth: 1,
+                          borderColor: modalBorder,
+                          borderRadius: 14,
+                          paddingVertical: 13,
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                        }}
+                      >
+                        <Text style={{ color: activeTheme.textPrimary, fontWeight: '700', fontSize: 13.5 }}>
+                          Keep Request
+                        </Text>
+                      </TouchableOpacity>
+
+                      <TouchableOpacity
+                        onPress={confirmCancelLiveBooking}
+                        disabled={actionBusy === 'cancel'}
+                        style={{
+                          flex: 1,
+                          borderRadius: 14,
+                          overflow: 'hidden',
+                        }}
+                      >
+                        <LinearGradient
+                          colors={['#FF453A', '#D70015']}
+                          start={{ x: 0, y: 0 }}
+                          end={{ x: 1, y: 0 }}
+                          style={{
+                            paddingVertical: 13,
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            flexDirection: 'row',
+                            gap: 6,
+                          }}
+                        >
+                          {actionBusy === 'cancel' ? (
+                            <ActivityIndicator size="small" color="#fff" />
+                          ) : (
+                            <>
+                              <MaterialCommunityIcons name="check" size={16} color="#fff" />
+                              <Text style={{ color: '#fff', fontWeight: '800', fontSize: 13.5 }}>
+                                Yes, Cancel
+                              </Text>
+                            </>
+                          )}
+                        </LinearGradient>
+                      </TouchableOpacity>
+                    </View>
                   </View>
                 </View>
               </Modal>

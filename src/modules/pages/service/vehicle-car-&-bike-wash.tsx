@@ -224,6 +224,15 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
   const [actionBusy, setActionBusy] = useState<'cancel' | 'reapply' | 'switch' | 'awaiting' | null>(null);
   const [cancelModalVisible, setCancelModalVisible] = useState(false);
   const [awaitingModalVisible, setAwaitingModalVisible] = useState(false);
+  const [resultModal, setResultModal] = useState<{
+    visible: boolean;
+    variant: 'awaiting' | 'cancelled' | 'error';
+    title: string;
+    message: string;
+    badgeText?: string;
+    redirectingHome?: boolean;
+  }>({ visible: false, variant: 'awaiting', title: '', message: '' });
+  const autoHomeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [awaitingPresetMinutes, setAwaitingPresetMinutes] = useState<number>(30);
   const [customHoursInput, setCustomHoursInput] = useState<string>('0');
   const [customMinutesInput, setCustomMinutesInput] = useState<string>('45');
@@ -541,6 +550,27 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
     return { isFuture: true, label: `${scheduleDate} (${selectedSlot})` };
   };
 
+  useEffect(() => {
+    return () => {
+      if (autoHomeTimerRef.current) clearTimeout(autoHomeTimerRef.current);
+    };
+  }, []);
+
+  const goHomeWithCleanWizard = () => {
+    if (autoHomeTimerRef.current) {
+      clearTimeout(autoHomeTimerRef.current);
+      autoHomeTimerRef.current = null;
+    }
+    setResultModal(prev => ({ ...prev, visible: false }));
+    setAwaitingModalVisible(false);
+    setCancelModalVisible(false);
+    setBookingDbId(null);
+    setConfirmedBookingId('');
+    setIsSwitchingProvider(false);
+    setCurrentStep(1);
+    onBack();
+  };
+
   const handleCancelLiveBooking = () => {
     if (!bookingDbId || actionBusy) return;
     setCancelModalVisible(true);
@@ -558,11 +588,24 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
     if (ok) {
       setCancelModalVisible(false);
       setRadarStatus('cancelled');
-      setBookingDbId(null);
-      Alert.alert('Booking Cancelled', 'Your booking request has been cancelled.');
-      onBack();
+      setResultModal({
+        visible: true,
+        variant: 'cancelled',
+        title: 'Booking Cancelled',
+        message: `Your request to ${selectedProvider?.businessName || 'the provider'} has been cancelled.`,
+        badgeText: confirmedBookingId || undefined,
+        redirectingHome: true,
+      });
+      if (autoHomeTimerRef.current) clearTimeout(autoHomeTimerRef.current);
+      autoHomeTimerRef.current = setTimeout(goHomeWithCleanWizard, 1500);
     } else {
-      Alert.alert('Cancel Failed', 'Could not cancel booking right now. Please try again.');
+      setCancelModalVisible(false);
+      setResultModal({
+        visible: true,
+        variant: 'error',
+        title: 'Cancel Failed',
+        message: 'Could not cancel booking right now. Please try again.',
+      });
     }
   };
 
@@ -574,7 +617,12 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
     if (res.success) {
       setRadarRetryCount(c => c + 1);
     } else {
-      Alert.alert('Cannot Retry Request', res.message || 'Please check the booking status or choose another provider.');
+      setResultModal({
+        visible: true,
+        variant: 'error',
+        title: 'Cannot Retry Request',
+        message: res.message || 'Please check the booking status or switch provider.',
+      });
     }
   };
 
@@ -602,7 +650,12 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
     if (mode === 'countdown') {
       countdownMinutes = computeAwaitingMinutes();
       if (countdownMinutes < 1 || countdownMinutes > 10080) {
-        Alert.alert('Invalid Timer', 'Please enter a valid countdown between 1 minute and 7 days.');
+        setResultModal({
+          visible: true,
+          variant: 'error',
+          title: 'Invalid Timer',
+          message: 'Please enter a valid countdown between 1 minute and 7 days.',
+        });
         return;
       }
     }
@@ -616,20 +669,29 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
     setActionBusy(null);
 
     if (!res.success) {
-      Alert.alert('Could Not Set Awaiting Mode', res.message || 'Please check your timer or booking slot.');
+      setResultModal({
+        visible: true,
+        variant: 'error',
+        title: 'Could Not Set Awaiting Mode',
+        message: res.message || 'Please check your timer or booking slot.',
+      });
       return;
     }
 
     setAwaitingModalVisible(false);
-    setBookingDbId(null);
     const deadlineMsg = res.expiresAt
-      ? `If not accepted by ${res.expiresAt}, it will automatically cancel.`
-      : 'It will automatically cancel if not accepted in time.';
-    Alert.alert(
-      'Request Sent & Active',
-      `Your booking (${confirmedBookingId || 'pending'}) remains active for ${selectedProvider?.businessName || 'the provider'}. ${deadlineMsg}`,
-      [{ text: 'OK', onPress: () => onBack() }]
-    );
+      ? `Remains active for ${selectedProvider?.businessName || 'the provider'}. Auto-cancels on ${res.expiresAt} if not accepted.`
+      : `Remains active offline for ${selectedProvider?.businessName || 'the provider'}.`;
+    setResultModal({
+      visible: true,
+      variant: 'awaiting',
+      title: 'Request Sent & Active',
+      message: deadlineMsg,
+      badgeText: confirmedBookingId || undefined,
+      redirectingHome: true,
+    });
+    if (autoHomeTimerRef.current) clearTimeout(autoHomeTimerRef.current);
+    autoHomeTimerRef.current = setTimeout(goHomeWithCleanWizard, 1600);
   };
 
   // Pricing calculations
@@ -2970,6 +3032,156 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
                         </LinearGradient>
                       </TouchableOpacity>
                     </View>
+                  </View>
+                </View>
+              </Modal>
+
+              {/* PRETTY SOLID RESULT / FEEDBACK MODAL (REPLACES NATIVE ALERT + AUTO-OPENS HOME) */}
+              <Modal
+                transparent
+                visible={resultModal.visible}
+                animationType="fade"
+                onRequestClose={() => {
+                  if (resultModal.redirectingHome) {
+                    goHomeWithCleanWizard();
+                  } else {
+                    setResultModal(prev => ({ ...prev, visible: false }));
+                  }
+                }}
+              >
+                <View style={{
+                  flex: 1,
+                  backgroundColor: 'rgba(5, 8, 16, 0.84)',
+                  justifyContent: 'center',
+                  alignItems: 'center',
+                  padding: 22,
+                }}>
+                  <View style={{
+                    width: '100%',
+                    maxWidth: 380,
+                    backgroundColor: modalBg,
+                    borderWidth: 1,
+                    borderColor: modalBorder,
+                    borderRadius: 24,
+                    padding: 24,
+                    alignItems: 'center',
+                    shadowColor: '#000',
+                    shadowOffset: { width: 0, height: 14 },
+                    shadowOpacity: 0.45,
+                    shadowRadius: 24,
+                    elevation: 18,
+                  }}>
+                    <View style={{
+                      width: 62,
+                      height: 62,
+                      borderRadius: 31,
+                      backgroundColor:
+                        resultModal.variant === 'awaiting'
+                          ? 'rgba(48, 209, 88, 0.16)'
+                          : resultModal.variant === 'cancelled'
+                          ? 'rgba(255, 159, 10, 0.16)'
+                          : 'rgba(255, 69, 58, 0.16)',
+                      borderWidth: 1.5,
+                      borderColor:
+                        resultModal.variant === 'awaiting'
+                          ? '#30D158'
+                          : resultModal.variant === 'cancelled'
+                          ? '#FF9F0A'
+                          : '#FF453A',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      marginBottom: 14,
+                    }}>
+                      <MaterialCommunityIcons
+                        name={
+                          resultModal.variant === 'awaiting'
+                            ? 'check-circle-outline'
+                            : resultModal.variant === 'cancelled'
+                            ? 'close-circle-outline'
+                            : 'alert-circle-outline'
+                        }
+                        size={34}
+                        color={
+                          resultModal.variant === 'awaiting'
+                            ? '#30D158'
+                            : resultModal.variant === 'cancelled'
+                            ? '#FF9F0A'
+                            : '#FF453A'
+                        }
+                      />
+                    </View>
+
+                    <Text style={{ fontSize: 18.5, fontWeight: '800', color: activeTheme.textPrimary, textAlign: 'center', marginBottom: 6 }}>
+                      {resultModal.title}
+                    </Text>
+
+                    {!!resultModal.badgeText && (
+                      <View style={{
+                        backgroundColor: modalSurface,
+                        borderWidth: 1,
+                        borderColor: modalBorder,
+                        borderRadius: 999,
+                        paddingHorizontal: 12,
+                        paddingVertical: 4,
+                        marginBottom: 10,
+                      }}>
+                        <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#0084FF' }}>
+                          {resultModal.badgeText}
+                        </Text>
+                      </View>
+                    )}
+
+                    <Text style={{ fontSize: 13, color: activeTheme.textSecondary, textAlign: 'center', lineHeight: 19, marginBottom: 18 }}>
+                      {resultModal.message}
+                    </Text>
+
+                    {resultModal.redirectingHome && (
+                      <View style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        gap: 8,
+                        marginBottom: 14,
+                        backgroundColor: modalSurface,
+                        paddingHorizontal: 14,
+                        paddingVertical: 8,
+                        borderRadius: 12,
+                      }}>
+                        <ActivityIndicator size="small" color="#30D158" />
+                        <Text style={{ fontSize: 12, fontWeight: '600', color: activeTheme.textSecondary }}>
+                          Opening Home page automatically...
+                        </Text>
+                      </View>
+                    )}
+
+                    <TouchableOpacity
+                      onPress={() => {
+                        if (resultModal.redirectingHome) {
+                          goHomeWithCleanWizard();
+                        } else {
+                          setResultModal(prev => ({ ...prev, visible: false }));
+                        }
+                      }}
+                      style={{ width: '100%', borderRadius: 14, overflow: 'hidden' }}
+                    >
+                      <LinearGradient
+                        colors={
+                          resultModal.variant === 'error'
+                            ? ['#FF453A', '#D70015']
+                            : ['#30D158', '#0084FF']
+                        }
+                        start={{ x: 0, y: 0 }}
+                        end={{ x: 1, y: 0 }}
+                        style={{
+                          paddingVertical: 13.5,
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                        }}
+                      >
+                        <Text style={{ color: '#fff', fontWeight: '800', fontSize: 14 }}>
+                          {resultModal.redirectingHome ? 'Go to Home Now' : 'OK'}
+                        </Text>
+                      </LinearGradient>
+                    </TouchableOpacity>
                   </View>
                 </View>
               </Modal>

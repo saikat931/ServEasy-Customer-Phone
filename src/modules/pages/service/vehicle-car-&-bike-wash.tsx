@@ -1108,13 +1108,17 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
     <View style={styles.container}>
       {/* ── TOP NAV BAR ── */}
       <View style={[styles.header, { borderBottomColor: activeTheme.cardBorder }]}>
-        <TouchableOpacity
-          onPress={handlePrev}
-          style={[styles.backButton, { backgroundColor: activeTheme.pillInactiveBg }]}
-          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-        >
-          <MaterialCommunityIcons name="arrow-left" size={20} color={activeTheme.textPrimary} />
-        </TouchableOpacity>
+        {currentStep === 10 ? (
+          <View style={[styles.backButton, { backgroundColor: 'transparent' }]} />
+        ) : (
+          <TouchableOpacity
+            onPress={handlePrev}
+            style={[styles.backButton, { backgroundColor: activeTheme.pillInactiveBg }]}
+            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+          >
+            <MaterialCommunityIcons name="arrow-left" size={20} color={activeTheme.textPrimary} />
+          </TouchableOpacity>
+        )}
         <View style={styles.headerTitleContainer}>
           <Text style={[styles.headerTitle, { color: activeTheme.textPrimary }]} numberOfLines={1}>
             {(vehicleType === 'Bike' || vehicleType === 'Scooter') ? 'Bike Wash' : 'Car Wash'}
@@ -3108,7 +3112,7 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
 
       {/* ── BOTTOM ACTION BAR ── */}
       <View style={[styles.bottomBar, { backgroundColor: activeTheme.cardBg, borderTopColor: activeTheme.cardBorder }]}>
-        {currentStep > 1 && currentStep < 12 && (
+        {currentStep > 1 && currentStep !== 10 && currentStep < 12 && (
           <TouchableOpacity
             onPress={handlePrev}
             style={[styles.prevButton, { borderColor: activeTheme.cardBorder }]}
@@ -3147,7 +3151,7 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
                   ))
                     ? 0.55
                     : 1,
-                marginLeft: currentStep === 1 ? 0 : 12,
+                marginLeft: (currentStep === 1 || currentStep === 10) ? 0 : 12,
               },
             ]}
           >

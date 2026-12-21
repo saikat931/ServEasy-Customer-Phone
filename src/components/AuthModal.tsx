@@ -32,6 +32,8 @@ export function AuthModal({ visible, onClose, theme, activeTheme, onLoginSuccess
   const [otp, setOtp] = useState('');
   const [step, setStep] = useState<'identity' | 'otp'>('identity');
   const [loading, setLoading] = useState(false);
+  const [resending, setResending] = useState(false);
+  const [otpStatusMessage, setOtpStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [keyboardVisible, setKeyboardVisible] = useState(false);
   const [serverErrorVisible, setServerErrorVisible] = useState(false);
@@ -134,8 +136,9 @@ export function AuthModal({ visible, onClose, theme, activeTheme, onLoginSuccess
     return true;
   };
 
-  const handleSendOtp = () => {
+  const handleSendOtp = async () => {
     setErrorMessage(null);
+    setOtpStatusMessage(null);
     setServerErrorVisible(false);
     if (!validateIdentity()) {
       return;
@@ -147,64 +150,78 @@ export function AuthModal({ visible, onClose, theme, activeTheme, onLoginSuccess
     abortControllerRef.current = controller;
 
     const targetIdentity = identity.trim();
-
-    // 1-MILLISECOND INSTANT UI TRANSITION TO STEP 2
-    setStep('otp');
-    setLoading(false);
-
-    // Auto-focus the 6-digit OTP box smoothly
-    setTimeout(() => {
-      otpInputRef.current?.focus();
-    }, 80);
-
-    // Concurrently dispatch OTP email request in background
-    sendOtpApi(targetIdentity, controller.signal)
-      .then((res) => {
-        if (controller.signal.aborted) return;
-        if (!res.success) {
-          if (res.message === 'Failed to connect with server' || res.message?.toLowerCase().includes('connect') || res.message?.toLowerCase().includes('network')) {
-            Keyboard.dismiss();
-            setStep('identity');
-            setServerErrorMessage(res.message || 'Failed to connect with server');
-            setServerErrorVisible(true);
-          } else {
-            setErrorMessage(res.message || 'Failed to send OTP. Please check your email.');
-          }
-        }
-      })
-      .catch((e: any) => {
-        if (controller.signal.aborted) return;
-        Keyboard.dismiss();
-        setStep('identity');
-        setServerErrorMessage('Failed to connect with server');
-        setServerErrorVisible(true);
-      });
-  };
-
-  const handleResendOtp = async () => {
-    setErrorMessage(null);
-    setServerErrorVisible(false);
-    abortControllerRef.current?.abort();
-    const controller = new AbortController();
-    abortControllerRef.current = controller;
+    setLoading(true);
 
     try {
-      const res = await sendOtpApi(identity.trim(), controller.signal);
+      // Wait for real SMTP confirmation before advancing to Step 2 so we never falsely claim OTP was sent
+      const res = await sendOtpApi(targetIdentity, controller.signal);
       if (controller.signal.aborted) return;
-      if (!res.success) {
-        if (res.message === 'Failed to connect with server' || res.message?.toLowerCase().includes('connect') || res.message?.toLowerCase().includes('network')) {
-          Keyboard.dismiss();
-          setServerErrorMessage(res.message || 'Failed to connect with server');
-          setServerErrorVisible(true);
-        } else {
-          setErrorMessage(res.message || 'Failed to resend verification code.');
-        }
+
+      if (res.success) {
+        setOtp('');
+        setOtpStatusMessage(res.message || `Verification code sent! Check your inbox for ${targetIdentity}`);
+        setStep('otp');
+        setTimeout(() => {
+          otpInputRef.current?.focus();
+        }, 120);
+      } else if (
+        res.message === 'Failed to connect with server' ||
+        res.message?.toLowerCase().includes('connect') ||
+        res.message?.toLowerCase().includes('network')
+      ) {
+        Keyboard.dismiss();
+        setServerErrorMessage(res.message || 'Failed to connect with server');
+        setServerErrorVisible(true);
+      } else {
+        setErrorMessage(res.message || 'Failed to send OTP. Please check your email.');
       }
     } catch (e: any) {
       if (controller.signal.aborted) return;
       Keyboard.dismiss();
       setServerErrorMessage('Failed to connect with server');
       setServerErrorVisible(true);
+    } finally {
+      if (!controller.signal.aborted) {
+        setLoading(false);
+      }
+    }
+  };
+
+  const handleResendOtp = async () => {
+    if (resending || loading) return;
+    setErrorMessage(null);
+    setOtpStatusMessage(null);
+    setServerErrorVisible(false);
+    abortControllerRef.current?.abort();
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
+    setResending(true);
+    try {
+      const res = await sendOtpApi(identity.trim(), controller.signal);
+      if (controller.signal.aborted) return;
+      if (res.success) {
+        setOtpStatusMessage(res.message || 'A new verification code has been sent to your email.');
+      } else if (
+        res.message === 'Failed to connect with server' ||
+        res.message?.toLowerCase().includes('connect') ||
+        res.message?.toLowerCase().includes('network')
+      ) {
+        Keyboard.dismiss();
+        setServerErrorMessage(res.message || 'Failed to connect with server');
+        setServerErrorVisible(true);
+      } else {
+        setErrorMessage(res.message || 'Failed to resend verification code.');
+      }
+    } catch (e: any) {
+      if (controller.signal.aborted) return;
+      Keyboard.dismiss();
+      setServerErrorMessage('Failed to connect with server');
+      setServerErrorVisible(true);
+    } finally {
+      if (!controller.signal.aborted) {
+        setResending(false);
+      }
     }
   };
 
@@ -263,9 +280,11 @@ export function AuthModal({ visible, onClose, theme, activeTheme, onLoginSuccess
     abortControllerRef.current?.abort();
     abortControllerRef.current = null;
     setLoading(false);
+    setResending(false);
     setIdentity('');
     setOtp('');
     setStep('identity');
+    setOtpStatusMessage(null);
     setErrorMessage(null);
     setServerErrorVisible(false);
   };
@@ -365,14 +384,14 @@ export function AuthModal({ visible, onClose, theme, activeTheme, onLoginSuccess
                   )}
                 </View>
 
-                {/* Instant Verification Code Sent Banner */}
-                {step === 'otp' && (
+                {/* Verification Code Sent Banner */}
+                {step === 'otp' && !errorMessage && (
                   <View style={[styles.successBanner, keyboardVisible && styles.successBannerCompact]}>
                     <MaterialCommunityIcons name="email-check-outline" size={keyboardVisible ? 16 : 18} color="#30D158" style={{ marginRight: 8 }} />
                     <View style={{ flex: 1 }}>
                       <Text style={styles.successBannerTitle}>Verification code sent!</Text>
-                      <Text style={[styles.successBannerSubtitle, { color: activeTheme.textSecondary }]} numberOfLines={1}>
-                        Check your inbox for {identity.trim()}
+                      <Text style={[styles.successBannerSubtitle, { color: activeTheme.textSecondary }]} numberOfLines={2}>
+                        {otpStatusMessage || `Check your inbox for ${identity.trim()}`}
                       </Text>
                     </View>
                   </View>
@@ -530,9 +549,9 @@ export function AuthModal({ visible, onClose, theme, activeTheme, onLoginSuccess
                         </Text>
                       </TouchableOpacity>
 
-                      <TouchableOpacity onPress={handleResendOtp}>
-                        <Text style={[styles.resendText, { color: '#0084FF' }]}>
-                          Resend Code
+                      <TouchableOpacity onPress={handleResendOtp} disabled={resending || loading}>
+                        <Text style={[styles.resendText, { color: resending ? activeTheme.textSecondary : '#0084FF' }]}>
+                          {resending ? 'Sending...' : 'Resend Code'}
                         </Text>
                       </TouchableOpacity>
                     </View>

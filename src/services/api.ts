@@ -12,7 +12,7 @@ const getBaseApiUrl = (): string => {
     }
     return clean;
   }
-  return '';
+  return 'https://beige-curlew-610555.hostingersite.com/api';
 };
 
 export const API_BASE_URL = getBaseApiUrl();
@@ -764,28 +764,48 @@ export async function sendOtpApi(
   if (!API_BASE_URL) {
     return { success: false, message: 'Failed to connect with server' };
   }
+  const timeoutCtrl = new AbortController();
+  const timer = setTimeout(() => timeoutCtrl.abort(), 16000);
+  const onParentAbort = () => timeoutCtrl.abort();
+  signal?.addEventListener('abort', onParentAbort);
   try {
     const res = await fetch(`${API_BASE_URL}/auth-api.php`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: `action=send_otp&identity=${encodeURIComponent(identity)}`,
-      signal,
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+        'Accept': 'application/json',
+      },
+      body: `action=send_otp&identity=${encodeURIComponent(identity.trim())}`,
+      signal: timeoutCtrl.signal,
     });
 
-    if (res.ok) {
-      const json = await res.json();
-      if (json.status === 'success') {
-        return { success: true, message: json.message || 'OTP sent successfully' };
-      }
-      return { success: false, message: json.message || 'Failed to send OTP' };
+    const rawText = await res.text();
+    let json: any = null;
+    try {
+      json = JSON.parse(rawText.replace(/^\uFEFF/, '').trim());
+    } catch (_) {
+      json = null;
     }
-    return { success: false, message: 'Failed to connect with server' };
+
+    if (res.ok && json?.status === 'success') {
+      return { success: true, message: json.message || 'OTP sent successfully' };
+    }
+    if (json?.message) {
+      return { success: false, message: json.message };
+    }
+    return { success: false, message: res.ok ? 'Failed to send OTP' : `Server error (${res.status})` };
   } catch (e: any) {
-    if (e?.name === 'AbortError' || signal?.aborted) {
+    if (signal?.aborted) {
       return { success: false, message: 'Request cancelled.' };
+    }
+    if (e?.name === 'AbortError') {
+      return { success: false, message: 'Email server timed out. Please try again.' };
     }
     console.log('[Auth API] Send OTP error:', e);
     return { success: false, message: 'Failed to connect with server' };
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', onParentAbort);
   }
 }
 
@@ -800,19 +820,26 @@ export async function verifyOtpApi(
   try {
     const res = await fetch(`${API_BASE_URL}/auth-api.php`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: `action=verify_otp&identity=${encodeURIComponent(identity)}&otp=${encodeURIComponent(otp)}`,
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+        'Accept': 'application/json',
+      },
+      body: `action=verify_otp&identity=${encodeURIComponent(identity.trim())}&otp=${encodeURIComponent(otp.trim())}`,
       signal,
     });
 
-    if (res.ok) {
-      const json = await res.json();
-      if (json.status === 'success') {
-        return { success: true, message: json.message || 'Login successful', user: json.user };
-      }
-      return { success: false, message: json.message || 'Invalid verification code' };
+    const rawText = await res.text();
+    let json: any = null;
+    try {
+      json = JSON.parse(rawText.replace(/^\uFEFF/, '').trim());
+    } catch (_) {
+      json = null;
     }
-    return { success: false, message: 'Failed to connect with server' };
+
+    if (res.ok && json?.status === 'success') {
+      return { success: true, message: json.message || 'Login successful', user: json.user };
+    }
+    return { success: false, message: json?.message || 'Invalid verification code' };
   } catch (e: any) {
     if (e?.name === 'AbortError' || signal?.aborted) {
       return { success: false, message: 'Request cancelled.' };

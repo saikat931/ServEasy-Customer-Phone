@@ -252,6 +252,7 @@ export function Home() {
   const [logoutModalVisible, setLogoutModalVisible] = useState(false);
   const [pendingScreenAfterLogin, setPendingScreenAfterLogin] = useState<string | null>(null);
   const [initialVehicleType, setInitialVehicleType] = useState<string>('Car');
+  const [automotiveServiceMode, setAutomotiveServiceMode] = useState<'wash' | 'repair'>('wash');
   const [washSessionKey, setWashSessionKey] = useState<number>(0);
 
   // User Profile state for TopNavbar profile avatar and animated fallbacks
@@ -1047,12 +1048,19 @@ export function Home() {
     const sSub = ((service as any).subcategory_slug || '').toLowerCase();
     const combined = `${sName} ${sSlug} ${sTags} ${sSub}`;
 
-    if (combined.includes('wash') || sSlug === 'vehicle-car-and-bike-wash' || sSlug === 'vehicle-car-&-bike-wash') {
+    const isRepairService =
+      sSub === 'vehicle-repair' ||
+      sSlug === 'vehicle-repair' ||
+      sSlug === 'vehicle-brake-engine-tuneup' ||
+      (sCat.includes('auto') && (sName.includes('repair') || sTags.includes('repair')));
+
+    if (isRepairService || combined.includes('wash') || sSlug === 'vehicle-car-and-bike-wash' || sSlug === 'vehicle-car-&-bike-wash') {
       const isBike = combined.includes('bike') || combined.includes('motorcycle');
       const isScooter = combined.includes('scooter') || combined.includes('scooty') || combined.includes('moped');
       const isSuv = combined.includes('suv') || combined.includes('muv');
       const isLuxury = combined.includes('luxury') || combined.includes('sports');
       const chosenType = isBike ? 'Bike' : isScooter ? 'Scooter' : isSuv ? 'SUV' : isLuxury ? 'Luxury' : 'Car';
+      setAutomotiveServiceMode(isRepairService ? 'repair' : 'wash');
       setInitialVehicleType(chosenType);
       setWashSessionKey(k => k + 1);
 
@@ -1368,6 +1376,7 @@ export function Home() {
               onNavigateToWishlist={() => setCurrentScreen('wishlist')}
               onNavigateToVehicleWash={(vehicleType?: string) => {
                 const chosenType = vehicleType || 'Car';
+                setAutomotiveServiceMode('wash');
                 setInitialVehicleType(chosenType);
                 setWashSessionKey(k => k + 1);
                 const activeUser = currentUserRef.current || currentUser;
@@ -1657,11 +1666,12 @@ export function Home() {
               onProfilePress={() => handleTabSelect('profile')}
             />
             <VehicleCarBikeWash
-              key={`wash-${initialVehicleType}-${washSessionKey}`}
+              key={`auto-${automotiveServiceMode}-${initialVehicleType}-${washSessionKey}`}
               theme={theme}
               activeTheme={activeTheme}
               currentUser={currentUser}
               initialVehicleType={initialVehicleType}
+              serviceMode={automotiveServiceMode}
               onRequireLogin={() => {
                 setPendingScreenAfterLogin('vehicle-car-&-bike-wash');
                 setAuthModalVisible(true);

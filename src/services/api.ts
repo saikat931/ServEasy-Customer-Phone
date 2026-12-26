@@ -902,6 +902,8 @@ export interface SavedAddress {
 
 export interface VehicleWashBookingPayload {
   serviceId?: number;
+  subcategoryId?: number;
+  serviceType?: string;
   vehicleType: string;
   locationOption: 'doorstep' | 'center';
   address: string;
@@ -918,6 +920,10 @@ export interface VehicleWashBookingPayload {
   vehicleModel: string;
   vehicleRegNo: string;
   vehicleColor?: string;
+  issueCategory?: string;
+  isBreakdown?: boolean;
+  serviceMetadata?: Record<string, any>;
+  customNotes?: string;
   addons: VehicleWashAddon[];
   customerName: string;
   customerPhone: string;
@@ -1360,18 +1366,23 @@ export async function fetchVehicleWashProvidersFromApi(forceRefresh: boolean = f
   return [];
 }
 
-export function getPlansForProvider(provider: VehicleWashProvider | null, vehicleType?: string): VehicleWashPackage[] {
+export function getPlansForProvider(
+  provider: VehicleWashProvider | null,
+  vehicleType?: string,
+  serviceMode: 'wash' | 'repair' = 'wash'
+): VehicleWashPackage[] {
   if (!provider) {
-    return getVehicleWashPackages(vehicleType || 'Car');
+    return serviceMode === 'repair'
+      ? getVehicleRepairPackages(vehicleType || 'Car')
+      : getVehicleWashPackages(vehicleType || 'Car');
   }
 
   const vType = (vehicleType || 'Car').toLowerCase();
   const isBike = vType === 'bike' || vType === 'scooter';
 
-  // Strictly filter services belonging to the selected vehicle type / category:
-  // Bike / Scooter: subcategory_id = 2 (Bike Wash)
-  // Car / SUV / Luxury: subcategory_id = 1 (Car Wash)
-  // Unrelated provider services (Vehicle Servicing, Parts, Garage, etc.) are strictly excluded
+  // Filter provider services by automotive domain:
+  // - repair: subcategory_id = 3 (Vehicle Repair)
+  // - wash:   subcategory_id = 2 (Bike Wash) for Bike/Scooter, subcategory_id = 1 (Car Wash) for Car/SUV/Luxury
   const matchingServices = (provider.services || []).filter((srv: any) => {
     if (srv.is_active !== undefined && srv.is_active !== null && String(srv.is_active) !== '1' && srv.is_active !== true) {
       return false;
@@ -1380,6 +1391,9 @@ export function getPlansForProvider(provider: VehicleWashProvider | null, vehicl
     const nameLower = (srv.name || '').toLowerCase();
     const slugLower = (srv.slug || '').toLowerCase();
 
+    if (serviceMode === 'repair') {
+      return subId === 3 || slugLower.includes('repair') || nameLower.includes('repair');
+    }
     if (isBike) {
       return subId === 2 || slugLower === 'bike-wash' || nameLower.includes('bike');
     } else {
@@ -1389,7 +1403,7 @@ export function getPlansForProvider(provider: VehicleWashProvider | null, vehicl
 
   if (matchingServices.length === 0) {
     // If services array is empty (e.g. fallback provider 28)
-    if (provider.id === 28 && isBike) {
+    if (serviceMode === 'wash' && provider.id === 28 && isBike) {
       return [
         {
           id: 'srv-19',
@@ -1407,7 +1421,7 @@ export function getPlansForProvider(provider: VehicleWashProvider | null, vehicl
         },
       ];
     }
-    // Return empty array if provider has no matching service for this vehicle type
+    // Return empty array if provider has no matching service for this vehicle type/mode
     return [];
   }
 
@@ -1432,12 +1446,19 @@ export function getPlansForProvider(provider: VehicleWashProvider | null, vehicl
       }
     }
     if (!Array.isArray(srvWorks) || srvWorks.length === 0) {
-      srvWorks = [
-        'Complete high-pressure foam wash',
-        'Chassis & wheels degreasing',
-        'Microfiber air dry & glass clean',
-        'Tire dressing & rim gloss shine',
-      ];
+      srvWorks = serviceMode === 'repair'
+        ? [
+            'Multi-point mechanical & electrical check',
+            'Brake, battery & starter inspection',
+            'On-spot repair or spare part fitment',
+            'Post-repair road & safety test',
+          ]
+        : [
+            'Complete high-pressure foam wash',
+            'Chassis & wheels degreasing',
+            'Microfiber air dry & glass clean',
+            'Tire dressing & rim gloss shine',
+          ];
     }
 
     if (Array.isArray(srv.packages) && srv.packages.length > 0) {
@@ -1503,6 +1524,39 @@ export function getAddonsForProvider(provider: VehicleWashProvider | null, servi
   });
 
   return addonsList;
+}
+
+export function getVehicleRepairPackages(vehicleType: string): VehicleWashPackage[] {
+  const isBike = vehicleType === 'Bike' || vehicleType === 'Scooter';
+  const baseMultiplier = isBike ? 0.65 : vehicleType === 'Luxury' ? 1.5 : 1.0;
+
+  return [
+    {
+      id: 'rep-diag',
+      name: 'Mechanical & Engine Diagnostic Visit',
+      price: Math.round(199 * baseMultiplier),
+      duration: '45-60 mins',
+      badge: 'MOST POPULAR',
+      features: [
+        'Full engine, battery & starter inspection',
+        'OBD / electrical fault troubleshooting',
+        'Transparent repair estimate before parts change',
+        'Pay only after service completion',
+      ],
+    },
+    {
+      id: 'rep-brake',
+      name: 'Brake, Clutch & Chain / Cable Tune-Up',
+      price: Math.round(399 * baseMultiplier),
+      duration: '60-90 mins',
+      features: [
+        'Brake pad / shoe inspection & adjustment',
+        'Clutch cable / hydraulic bleed check',
+        'Drive belt or chain tension alignment',
+        'Post-repair safety road test',
+      ],
+    },
+  ];
 }
 
 export function getVehicleWashPackages(vehicleType: string): VehicleWashPackage[] {
@@ -1625,7 +1679,8 @@ export async function submitVehicleWashBookingApi(payload: VehicleWashBookingPay
   const custId = payload.customerId || 8;
   const vLower = (payload.vehicleType || '').toLowerCase();
   const isBikeFallback = vLower === 'bike' || vLower === 'scooter';
-  const srvId = payload.serviceId || (isBikeFallback ? 19 : 2);
+  const isRepairPayload = payload.serviceType === 'vehicle_repair' || payload.subcategoryId === 3;
+  const srvId = payload.serviceId || (isRepairPayload ? 17 : (isBikeFallback ? 19 : 2));
 
   // Address with landmark and pincode
   const formattedAddress = `${payload.address}${payload.landmark ? ', Landmark: ' + payload.landmark : ''}${payload.pincode ? ', Pincode: ' + payload.pincode : ''}`;
@@ -1642,6 +1697,8 @@ export async function submitVehicleWashBookingApi(payload: VehicleWashBookingPay
       },
       body: JSON.stringify({
         service_id: srvId,
+        subcategory_id: payload.subcategoryId ?? (isRepairPayload ? 3 : (isBikeFallback ? 2 : 1)),
+        service_type: payload.serviceType || (isRepairPayload ? 'vehicle_repair' : (isBikeFallback ? 'bike_wash' : 'car_wash')),
         package_id: dbPackageId,
         provider_id: payload.providerId,
         customer_id: custId,
@@ -1657,13 +1714,18 @@ export async function submitVehicleWashBookingApi(payload: VehicleWashBookingPay
         vehicle_model: payload.vehicleModel,
         vehicle_reg_no: payload.vehicleRegNo,
         vehicle_color: payload.vehicleColor || null,
+        issue_category: payload.issueCategory || null,
+        is_breakdown: payload.isBreakdown ? 1 : 0,
+        service_metadata: payload.serviceMetadata ? JSON.stringify(payload.serviceMetadata) : null,
         location_type: payload.locationOption || 'doorstep',
         landmark: payload.landmark || null,
         pincode: payload.pincode || null,
         total_amount: payload.totalAmount,
         status: 'PENDING',
-        payment_method: payload.paymentMethod || 'COD',
-        notes: `Plan: ${payload.packageName || 'Wash'} | Vehicle Color: ${payload.vehicleColor || 'N/A'}${payload.customerAltPhone ? ' | Alt Contact: ' + payload.customerAltPhone : ''}`,
+        payment_method: payload.paymentMethod || 'Pay on Completion',
+        notes: payload.customNotes
+          ? payload.customNotes
+          : `Plan: ${payload.packageName || (isRepairPayload ? 'Repair' : 'Wash')} | Vehicle Color: ${payload.vehicleColor || 'N/A'}${payload.issueCategory ? ' | Issue: ' + payload.issueCategory : ''}${payload.isBreakdown ? ' | Breakdown: YES' : ''}${payload.customerAltPhone ? ' | Alt Contact: ' + payload.customerAltPhone : ''}`,
         extras: JSON.stringify(payload.addons || []),
       }),
     });
@@ -1923,6 +1985,10 @@ export async function fetchCustomerBookingsApi(customerId?: number, forceRefresh
             vehicleModel: item.vehicle_model || undefined,
             vehicleRegNo: item.vehicle_reg_no || undefined,
             vehicleColor: item.vehicle_color || undefined,
+            subcategoryId: item.subcategory_id ? Number(item.subcategory_id) : undefined,
+            serviceType: item.service_type || undefined,
+            issueCategory: item.issue_category || undefined,
+            isBreakdown: Boolean(Number(item.is_breakdown || 0)),
             locationType: item.location_type || 'doorstep',
             extras: parsedExtras,
             notes: item.notes || undefined,

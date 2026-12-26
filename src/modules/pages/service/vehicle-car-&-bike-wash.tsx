@@ -71,6 +71,7 @@ interface VehicleCarBikeWashProps {
   onBack: () => void;
   onBookingComplete?: (bookingNumber: string) => void;
   initialVehicleType?: string;
+  serviceMode?: 'wash' | 'repair';
   currentUser?: {
     id?: number;
     name?: string;
@@ -81,6 +82,16 @@ interface VehicleCarBikeWashProps {
   };
   onRequireLogin?: () => void;
 }
+
+const REPAIR_ISSUE_OPTIONS = [
+  'Engine Won\'t Start',
+  'Brake / Clutch Issue',
+  'Battery / Electrical',
+  'Puncture / Tyre Fix',
+  'AC / Cooling Issue',
+  'Noise / Vibration',
+  'General Repair',
+];
 
 type VehicleType = 'Bike' | 'Scooter' | 'Car' | 'SUV' | 'Luxury';
 
@@ -101,9 +112,11 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
   onBack,
   onBookingComplete,
   initialVehicleType,
+  serviceMode = 'wash',
   currentUser,
   onRequireLogin,
 }) => {
+  const isRepair = serviceMode === 'repair';
   // Stepper state: 1 to 12
   const [isFirstLoad, setIsFirstLoad] = useState(true);
 
@@ -188,6 +201,10 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
   const [vehicleModel, setVehicleModel] = useState('');
   const [vehicleRegNo, setVehicleRegNo] = useState('');
   const [vehicleColor, setVehicleColor] = useState('');
+  // Repair-specific structured issue details (saved to issue_category, is_breakdown, service_metadata)
+  const [issueCategory, setIssueCategory] = useState<string>('General Repair');
+  const [isBreakdown, setIsBreakdown] = useState<boolean>(false);
+  const [repairNotes, setRepairNotes] = useState<string>('');
   // Track whether the phone was pre-filled from profile (so we only save when user typed it fresh)
   const [phoneWasFromProfile, setPhoneWasFromProfile] = useState(false);
 
@@ -368,17 +385,23 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
     }
   }, [currentUser]);
 
-  // Filter providers that strictly offer services for the selected vehicle type
+  // Filter providers that strictly offer services for the selected automotive mode & vehicle type
   const activeProviders = useMemo(() => {
     const isBike = vehicleType === 'Bike' || vehicleType === 'Scooter';
     return providers.filter(prov => {
       // Strictly exclude offline providers during live service booking
       if (prov.available === false) return false;
-      if (!prov.services || prov.services.length === 0) return true;
+      if (!prov.services || prov.services.length === 0) return !isRepair;
       return prov.services.some((srv: any) => {
+        if (srv.is_active !== undefined && srv.is_active !== null && String(srv.is_active) !== '1' && srv.is_active !== true) {
+          return false;
+        }
         const subId = parseInt(srv.subcategory_id || '0');
         const nameLower = (srv.name || '').toLowerCase();
         const slugLower = (srv.slug || '').toLowerCase();
+        if (isRepair) {
+          return subId === 3 || slugLower.includes('repair') || nameLower.includes('repair');
+        }
         if (isBike) {
           return subId === 2 || slugLower === 'bike-wash' || nameLower.includes('bike');
         } else {
@@ -386,7 +409,7 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
         }
       });
     });
-  }, [providers, vehicleType]);
+  }, [providers, vehicleType, isRepair]);
 
   // Keep selectedProvider aligned with active providers for current vehicle type
   useEffect(() => {
@@ -400,10 +423,10 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
     }
   }, [activeProviders, vehicleType]);
 
-  // Update packages & dynamic addons when vehicleType or selectedProvider changes
+  // Update packages & dynamic addons when vehicleType, serviceMode, or selectedProvider changes
   useEffect(() => {
     if (selectedProvider) {
-      const pkgs = getPlansForProvider(selectedProvider, vehicleType);
+      const pkgs = getPlansForProvider(selectedProvider, vehicleType, serviceMode);
       setPackages(pkgs);
       let activePkg: VehicleWashPackage | null = null;
       if (pkgs.length > 0) {
@@ -423,7 +446,7 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
       setAvailableAddons([]);
       setSelectedAddonIds([]);
     }
-  }, [selectedProvider, vehicleType]);
+  }, [selectedProvider, vehicleType, serviceMode]);
 
   // Radar animation & 30s live confirmation controller for Step 10
   useEffect(() => {
@@ -906,6 +929,10 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
         Alert.alert('Required Fields', 'Please enter your vehicle brand, model, and registration number.');
         return;
       }
+      if (isRepair && !issueCategory.trim() && !repairNotes.trim()) {
+        Alert.alert('Issue Required', 'Please choose or describe the vehicle problem for repair.');
+        return;
+      }
       // Save vehicle details to per-user cache for future pre-fill
       saveStoredVehicle(currentUser?.id, {
         brand: vehicleBrand.trim(),
@@ -958,6 +985,9 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
         const subId = parseInt(srv.subcategory_id || '0', 10);
         const nameLower = (srv.name || '').toLowerCase();
         const slugLower = (srv.slug || '').toLowerCase();
+        if (isRepair) {
+          return subId === 3 || slugLower.includes('repair') || nameLower.includes('repair');
+        }
         return isBikeVehicle
           ? (subId === 2 || slugLower === 'bike-wash' || nameLower.includes('bike'))
           : (subId === 1 || slugLower === 'car-wash' || slugLower === 'vehicle-car-and-bike-wash' || nameLower.includes('car'));
@@ -967,9 +997,14 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
         packages[0]?.serviceId ||
         (matchingProvService ? parseInt(matchingProvService.id, 10) : 0) ||
         selectedProvider?.serviceId ||
-        (isBikeVehicle ? 19 : 2);
+        (isRepair ? 17 : (isBikeVehicle ? 19 : 2));
+      const repairFaultNotes = isRepair
+        ? `Plan: ${selectedPackage?.name || 'Vehicle Repair'} | Issue: ${issueCategory || 'General Repair'}${isBreakdown ? ' (Breakdown / Non-Drivable)' : ' (Drivable)'}${repairNotes.trim() ? ' | Symptoms: ' + repairNotes.trim() : ''} | Vehicle Color: ${vehicleColor || 'N/A'}${customerAltPhone ? ' | Alt Contact: ' + customerAltPhone : ''}`
+        : undefined;
       const payload: VehicleWashBookingPayload = {
         serviceId: resolvedServiceId,
+        subcategoryId: isRepair ? 3 : (isBikeVehicle ? 2 : 1),
+        serviceType: isRepair ? 'vehicle_repair' : (isBikeVehicle ? 'bike_wash' : 'car_wash'),
         vehicleType,
         locationOption,
         address: customAddress,
@@ -978,7 +1013,7 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
         providerId: selectedProvider?.id || 0,
         providerName: selectedProvider?.businessName || 'Service Provider',
         packageId: selectedPackage?.id || null,
-        packageName: selectedPackage?.name || 'Vehicle Wash',
+        packageName: selectedPackage?.name || (isRepair ? 'Vehicle Repair' : 'Vehicle Wash'),
         packagePrice,
         scheduleDate,
         scheduleSlot: selectedSlot,
@@ -986,6 +1021,17 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
         vehicleModel,
         vehicleRegNo,
         vehicleColor,
+        issueCategory: isRepair ? issueCategory : undefined,
+        isBreakdown: isRepair ? isBreakdown : false,
+        serviceMetadata: isRepair
+          ? {
+              mode: 'repair',
+              issue_category: issueCategory,
+              is_breakdown: isBreakdown,
+              symptoms: repairNotes.trim() || null,
+            }
+          : { mode: 'wash' },
+        customNotes: repairFaultNotes,
         addons: availableAddons.filter(a => selectedAddonIds.includes(a.id)),
         customerName,
         customerPhone,
@@ -1167,7 +1213,9 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
         )}
         <View style={styles.headerTitleContainer}>
           <Text style={[styles.headerTitle, { color: activeTheme.textPrimary }]} numberOfLines={1}>
-            {(vehicleType === 'Bike' || vehicleType === 'Scooter') ? 'Bike Wash' : 'Car Wash'}
+            {isRepair
+              ? ((vehicleType === 'Bike' || vehicleType === 'Scooter') ? 'Bike Repair' : 'Vehicle Repair')
+              : ((vehicleType === 'Bike' || vehicleType === 'Scooter') ? 'Bike Wash' : 'Car Wash')}
           </Text>
           <Text style={[styles.headerSubtitle, { color: activeTheme.textSecondary }]}>
             Step {currentStep} of {totalSteps}: {getStepName(currentStep)}
@@ -1206,7 +1254,9 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
               Select Vehicle Type
             </Text>
             <Text style={[styles.stepDesc, { color: activeTheme.textSecondary }]}>
-              Choose your vehicle class to customize treatments, chemical volumes, and pricing.
+              {isRepair
+                ? 'Choose your vehicle type so mechanics bring matching diagnostic tools and parts.'
+                : 'Choose your vehicle class to customize treatments, chemical volumes, and pricing.'}
             </Text>
 
             <View style={styles.cardsGrid}>
@@ -1719,7 +1769,7 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
                     key={prov.id}
                     onPress={() => {
                       setSelectedProvider(prov);
-                      const provPlans = getPlansForProvider(prov, vehicleType);
+                      const provPlans = getPlansForProvider(prov, vehicleType, serviceMode);
                       setPackages(provPlans);
                       const prevName = selectedPackage?.name?.toLowerCase();
                       const matchedPlan = (prevName && provPlans.find(p => p.name.toLowerCase() === prevName)) || provPlans[0] || null;
@@ -1780,12 +1830,12 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
 
             {packages.length === 0 ? (
               <View style={{ padding: 30, alignItems: 'center' }}>
-                <MaterialCommunityIcons name="car-wash" size={40} color="#30D158" />
+                <MaterialCommunityIcons name={isRepair ? 'car-wrench' : 'car-wash'} size={40} color="#30D158" />
                 <Text style={{ color: activeTheme.textPrimary, fontWeight: '700', marginTop: 12, fontSize: 16 }}>
                   No Active Plans Found
                 </Text>
                 <Text style={{ color: activeTheme.textSecondary, textAlign: 'center', marginTop: 6, fontSize: 13 }}>
-                  This service provider does not currently offer packages for {vehicleType}.
+                  This service provider does not currently offer {isRepair ? 'repair' : 'wash'} packages for {vehicleType}.
                 </Text>
               </View>
             ) : (
@@ -1944,16 +1994,101 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
         )}
 
         {/* ========================================================
-            STEP 6: VEHICLE SPECIFICATIONS
+            STEP 6: VEHICLE SPECIFICATIONS (& REPAIR FAULT DETAILS)
             ======================================================== */}
         {currentStep === 6 && (
           <View style={styles.stepContainer}>
             <Text style={[styles.stepTitle, { color: activeTheme.textPrimary }]}>
-              Enter Vehicle Specifications
+              {isRepair ? 'Vehicle & Problem Details' : 'Enter Vehicle Specifications'}
             </Text>
             <Text style={[styles.stepDesc, { color: activeTheme.textSecondary }]}>
-              Provide details so our detailer can bring the right foam guns and microfibers.
+              {isRepair
+                ? 'Tell our mechanic about your vehicle and issue so they bring the right tools and parts.'
+                : 'Provide details so our detailer can bring the right foam guns and microfibers.'}
             </Text>
+
+            {isRepair && (
+              <View style={{ marginBottom: 16 }}>
+                <Text style={[styles.inputLabel, { color: activeTheme.textPrimary, marginBottom: 8 }]}>
+                  Select Issue / Problem *
+                </Text>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 14 }}>
+                  {REPAIR_ISSUE_OPTIONS.map(opt => {
+                    const active = issueCategory === opt;
+                    return (
+                      <TouchableOpacity
+                        key={opt}
+                        onPress={() => setIssueCategory(opt)}
+                        style={{
+                          paddingHorizontal: 12,
+                          paddingVertical: 8,
+                          borderRadius: 10,
+                          borderWidth: 1,
+                          backgroundColor: active ? 'rgba(48, 209, 88, 0.16)' : activeTheme.cardBg,
+                          borderColor: active ? '#30D158' : activeTheme.cardBorder,
+                        }}
+                      >
+                        <Text style={{ fontSize: 12, fontWeight: '700', color: active ? '#30D158' : activeTheme.textPrimary }}>
+                          {opt}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+
+                <Text style={[styles.inputLabel, { color: activeTheme.textPrimary, marginBottom: 8 }]}>
+                  Vehicle Condition
+                </Text>
+                <View style={{ flexDirection: 'row', gap: 10, marginBottom: 14 }}>
+                  <TouchableOpacity
+                    onPress={() => setIsBreakdown(false)}
+                    style={{
+                      flex: 1,
+                      paddingVertical: 10,
+                      paddingHorizontal: 12,
+                      borderRadius: 10,
+                      borderWidth: 1,
+                      borderColor: !isBreakdown ? '#30D158' : activeTheme.cardBorder,
+                      backgroundColor: !isBreakdown ? 'rgba(48, 209, 88, 0.14)' : activeTheme.cardBg,
+                      alignItems: 'center',
+                    }}
+                  >
+                    <Text style={{ fontSize: 12, fontWeight: '700', color: !isBreakdown ? '#30D158' : activeTheme.textPrimary }}>
+                      Drivable / Normal Check
+                    </Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={() => setIsBreakdown(true)}
+                    style={{
+                      flex: 1,
+                      paddingVertical: 10,
+                      paddingHorizontal: 12,
+                      borderRadius: 10,
+                      borderWidth: 1,
+                      borderColor: isBreakdown ? '#FF453A' : activeTheme.cardBorder,
+                      backgroundColor: isBreakdown ? 'rgba(255, 69, 58, 0.15)' : activeTheme.cardBg,
+                      alignItems: 'center',
+                    }}
+                  >
+                    <Text style={{ fontSize: 12, fontWeight: '700', color: isBreakdown ? '#FF453A' : activeTheme.textPrimary }}>
+                      Breakdown / Stranded
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+
+                <Text style={[styles.inputLabel, { color: activeTheme.textPrimary }]}>
+                  Describe Symptoms / Fault Notes (Optional)
+                </Text>
+                <TextInput
+                  style={[styles.inputField, { color: activeTheme.textPrimary, borderColor: activeTheme.cardBorder, minHeight: 68, textAlignVertical: 'top' }]}
+                  placeholder="e.g. Clicking sound when turning key, brake squealing..."
+                  placeholderTextColor="#64748b"
+                  multiline
+                  value={repairNotes}
+                  onChangeText={setRepairNotes}
+                />
+              </View>
+            )}
 
             <Text style={[styles.inputLabel, { color: activeTheme.textPrimary }]}>Vehicle Brand *</Text>
             <TextInput
@@ -1995,15 +2130,17 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
         )}
 
         {/* ========================================================
-            STEP 7: PREMIUM ADDONS
+            STEP 7: ADDONS / EXTRAS
             ======================================================== */}
         {currentStep === 7 && (
           <View style={styles.stepContainer}>
             <Text style={[styles.stepTitle, { color: activeTheme.textPrimary }]}>
-              Add Premium Extras
+              {isRepair ? 'Consumables & Repair Add-ons' : 'Add Premium Extras'}
             </Text>
             <Text style={[styles.stepDesc, { color: activeTheme.textSecondary }]}>
-              Select protective treatments to pamper your vehicle.
+              {isRepair
+                ? 'Select optional consumables or diagnostic add-ons if offered by the mechanic.'
+                : 'Select protective treatments to pamper your vehicle.'}
             </Text>
 
             {availableAddons.length === 0 ? (
@@ -2183,6 +2320,20 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
                 <Text style={[styles.sumLabel, { color: activeTheme.textSecondary }]}>Reg Number</Text>
                 <Text style={[styles.sumVal, { color: activeTheme.textPrimary }]}>{vehicleRegNo}</Text>
               </View>
+              {isRepair && (
+                <>
+                  <View style={styles.summaryRow}>
+                    <Text style={[styles.sumLabel, { color: activeTheme.textSecondary }]}>Issue Category</Text>
+                    <Text style={[styles.sumVal, { color: '#FF9F0A' }]}>{issueCategory || 'General Repair'}</Text>
+                  </View>
+                  <View style={styles.summaryRow}>
+                    <Text style={[styles.sumLabel, { color: activeTheme.textSecondary }]}>Condition</Text>
+                    <Text style={[styles.sumVal, { color: isBreakdown ? '#FF453A' : '#30D158' }]}>
+                      {isBreakdown ? 'Breakdown (Non-Drivable)' : 'Drivable'}
+                    </Text>
+                  </View>
+                </>
+              )}
               <View style={styles.summaryRow}>
                 <Text style={[styles.sumLabel, { color: activeTheme.textSecondary }]}>Location Mode</Text>
                 <Text style={[styles.sumVal, { color: '#30D158' }]}>
@@ -3211,7 +3362,9 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
                 <MaterialCommunityIcons name="cash-multiple" size={28} color="#30D158" />
                 <Text style={[styles.payTitle, { color: activeTheme.textPrimary }]}>Pay on Completion (Cash / UPI / Online)</Text>
                 <Text style={[styles.payDesc, { color: activeTheme.textSecondary }]}>
-                  Inspect your clean vehicle first. Pay Cash/UPI directly to the provider OR tap PAY ONLINE in My Bookings once the service is completed.
+                  {isRepair
+                    ? 'Inspect your repaired vehicle first. Pay Cash/UPI directly to the mechanic OR tap PAY ONLINE in My Bookings once the repair is completed.'
+                    : 'Inspect your clean vehicle first. Pay Cash/UPI directly to the provider OR tap PAY ONLINE in My Bookings once the service is completed.'}
                 </Text>
               </TouchableOpacity>
 
@@ -3246,7 +3399,9 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
               Booking Confirmed!
             </Text>
             <Text style={[styles.successSub, { color: activeTheme.textSecondary }]}>
-              Your vehicle wash reservation has been registered.
+              {isRepair
+                ? 'Your vehicle repair reservation has been registered.'
+                : 'Your vehicle wash reservation has been registered.'}
             </Text>
 
             <View style={[styles.bookingRefCard, { backgroundColor: activeTheme.cardBg, borderColor: activeTheme.cardBorder }]}>
@@ -3254,13 +3409,22 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
               <Text style={styles.bookingRefNumber}>{confirmedBookingId || 'SRV-20261026-98421'}</Text>
 
               <View style={styles.trackerStepper}>
-                {[
-                  { label: 'Booking Confirmed', done: true, active: false, time: 'Just now' },
-                  { label: 'Detailer Dispatched', done: true, active: false, time: 'Scheduled for ' + selectedSlot },
-                  { label: 'Water & Power Setup', done: false, active: true, time: 'Pending arrival' },
-                  { label: 'Foam & Wash Completed', done: false, active: false, time: '--' },
-                  { label: 'Inspected & Signed Off', done: false, active: false, time: '--' },
-                ].map((st, idx) => (
+                {(isRepair
+                  ? [
+                      { label: 'Booking Confirmed', done: true, active: false, time: 'Just now' },
+                      { label: 'Mechanic Dispatched', done: true, active: false, time: 'Scheduled for ' + selectedSlot },
+                      { label: 'Diagnostic & Fault Check', done: false, active: true, time: 'Pending arrival' },
+                      { label: 'Repair & Testing Completed', done: false, active: false, time: '--' },
+                      { label: 'Inspected & Signed Off', done: false, active: false, time: '--' },
+                    ]
+                  : [
+                      { label: 'Booking Confirmed', done: true, active: false, time: 'Just now' },
+                      { label: 'Detailer Dispatched', done: true, active: false, time: 'Scheduled for ' + selectedSlot },
+                      { label: 'Water & Power Setup', done: false, active: true, time: 'Pending arrival' },
+                      { label: 'Foam & Wash Completed', done: false, active: false, time: '--' },
+                      { label: 'Inspected & Signed Off', done: false, active: false, time: '--' },
+                    ]
+                ).map((st, idx) => (
                   <View key={idx} style={styles.trackerStepRow}>
                     <View
                       style={[

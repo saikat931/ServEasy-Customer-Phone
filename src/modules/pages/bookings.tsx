@@ -58,6 +58,10 @@ export interface BookingItem {
   vehicleModel?: string;
   vehicleRegNo?: string;
   vehicleColor?: string;
+  subcategoryId?: number;
+  serviceType?: string;
+  issueCategory?: string;
+  isBreakdown?: boolean;
   locationType?: string;
   extras?: BookingExtra[];
   notes?: string;
@@ -1298,6 +1302,16 @@ export const Bookings = React.memo(function Bookings({
                           <Text style={[styles.quickViewRowLabel, { color: activeTheme.textSecondary }]}>Color</Text>
                           <Text style={[styles.quickViewRowValue, { color: activeTheme.textPrimary }]}>
                             {quickViewBooking.vehicleColor}
+                          </Text>
+                        </View>
+                      ) : null}
+
+                      {quickViewBooking.issueCategory ? (
+                        <View style={styles.quickViewGridItem}>
+                          <Text style={[styles.quickViewRowLabel, { color: activeTheme.textSecondary }]}>Reported Issue</Text>
+                          <Text style={[styles.quickViewRowValue, { color: '#FF9F0A' }]}>
+                            {quickViewBooking.issueCategory}
+                            {quickViewBooking.isBreakdown ? ' (Breakdown)' : ''}
                           </Text>
                         </View>
                       ) : null}

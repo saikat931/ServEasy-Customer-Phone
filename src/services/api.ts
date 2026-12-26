@@ -1795,14 +1795,19 @@ export async function createRazorpayOrderApi(bookingId: number, amount: number, 
         customer_id: customerId,
       }),
     });
-    if (res.ok) {
-      const json = await res.json();
+    const json = await res.json().catch(() => null);
+    if (res.ok && json) {
       if (json.success && json.data) {
         return {
           success: true,
           ...json.data
         };
       }
+      if (json.message) {
+        return { success: false, message: json.message };
+      }
+    } else if (json && json.message) {
+      return { success: false, message: json.message };
     }
   } catch (e) {
     console.log('[API] Create Razorpay order error:', e);

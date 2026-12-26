@@ -56,8 +56,6 @@ import {
   setBookingAwaitingExpiryApi,
   reapplyBookingApi,
   updateBookingPaymentApi,
-  createRazorpayOrderApi,
-  verifyRazorpayPaymentApi,
   fetchFullUserProfileApi,
   fetchPlatformFeeSettingApi,
   PlatformFeeSetting,
@@ -238,11 +236,8 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
   const [customHoursInput, setCustomHoursInput] = useState<string>('0');
   const [customMinutesInput, setCustomMinutesInput] = useState<string>('45');
 
-  // Step 11: Payment
-  const [paymentMethod, setPaymentMethod] = useState<'COD' | 'Online'>('COD');
-  const [cardNumber, setCardNumber] = useState('4111 2222 3333 4444');
-  const [cardExpiry, setCardExpiry] = useState('12/28');
-  const [cardCvv, setCardCvv] = useState('888');
+  // Step 11: Payment (Strictly Pay After Service Completion)
+  const [paymentMethod, setPaymentMethod] = useState<'COD'>('COD');
 
   // Step 12: Final Confirmation
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -999,7 +994,7 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
         subtotal,
         convenienceFee,
         totalAmount,
-        paymentMethod: paymentMethod === 'Online' ? 'Online' : 'Pay on Completion',
+        paymentMethod: 'Pay on Completion',
         customerId: currentUser?.id || 8,
         latitude: mapLatitude,
         longitude: mapLongitude,
@@ -1013,7 +1008,12 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
         setConfirmedBookingId(result.bookingNumber);
         setCurrentStep(10);
       } else {
-        Alert.alert('Booking Notice', result.message || 'Could not place booking. Please check connection.');
+        const rawMsg = result.message || 'Could not place booking. Please check connection.';
+        const isUnpaidDue = rawMsg.includes('UNPAID_BOOKING_DUE:');
+        Alert.alert(
+          isUnpaidDue ? 'Previous Payment Due' : 'Booking Notice',
+          isUnpaidDue ? rawMsg.replace('UNPAID_BOOKING_DUE:', '').trim() : rawMsg
+        );
       }
       return;
     }
@@ -1033,18 +1033,7 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
     if (currentStep === 11) {
       setIsSubmitting(true);
       if (bookingDbId) {
-        if (paymentMethod === 'Online') {
-          try {
-            const rzpOrder = await createRazorpayOrderApi(bookingDbId, totalAmount, currentUser?.id || 8);
-            if (rzpOrder.success && rzpOrder.order_id) {
-              await verifyRazorpayPaymentApi(bookingDbId, rzpOrder.order_id, 'pay_' + Date.now(), 'mock_sig_dev', currentUser?.id || 8);
-            }
-          } catch (e) {
-            console.log('[Payment] Razorpay online payment error:', e);
-          }
-        } else {
-          await updateBookingPaymentApi(bookingDbId, paymentMethod);
-        }
+        await updateBookingPaymentApi(bookingDbId, 'Pay on Completion', currentUser?.id || 8);
       }
       setIsSubmitting(false);
       setCurrentStep(12);
@@ -3196,79 +3185,52 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
         })()}
 
         {/* ========================================================
-            STEP 11: PAYMENT METHOD
+            STEP 11: PAYMENT ON COMPLETION
             ======================================================== */}
         {currentStep === 11 && (
           <View style={styles.stepContainer}>
             <Text style={[styles.stepTitle, { color: activeTheme.textPrimary }]}>
-              Choose Payment Method
+              Pay After Service Completion
             </Text>
             <Text style={[styles.stepDesc, { color: activeTheme.textSecondary }]}>
-              Total Amount: ₹{totalAmount}
+              Amount Payable on Completion: ₹{totalAmount}
             </Text>
 
             <View style={styles.payMethodsGrid}>
               <TouchableOpacity
                 onPress={() => setPaymentMethod('COD')}
+                activeOpacity={0.9}
                 style={[
                   styles.payCard,
                   {
-                    backgroundColor: paymentMethod === 'COD' ? 'rgba(48, 209, 88, 0.12)' : activeTheme.cardBg,
-                    borderColor: paymentMethod === 'COD' ? '#30D158' : activeTheme.cardBorder,
+                    backgroundColor: 'rgba(48, 209, 88, 0.12)',
+                    borderColor: '#30D158',
                   },
                 ]}
               >
                 <MaterialCommunityIcons name="cash-multiple" size={28} color="#30D158" />
-                <Text style={[styles.payTitle, { color: activeTheme.textPrimary }]}>Pay on Completion</Text>
-                <Text style={[styles.payDesc, { color: activeTheme.textSecondary }]}>Pay with Cash or UPI after inspecting your clean vehicle</Text>
+                <Text style={[styles.payTitle, { color: activeTheme.textPrimary }]}>Pay on Completion (Cash / UPI / Online)</Text>
+                <Text style={[styles.payDesc, { color: activeTheme.textSecondary }]}>
+                  Inspect your clean vehicle first. Pay Cash/UPI directly to the provider OR tap PAY ONLINE in My Bookings once the service is completed.
+                </Text>
               </TouchableOpacity>
 
-              <TouchableOpacity
-                onPress={() => setPaymentMethod('Online')}
+              <View
                 style={[
                   styles.payCard,
                   {
-                    backgroundColor: paymentMethod === 'Online' ? 'rgba(0, 132, 255, 0.12)' : activeTheme.cardBg,
-                    borderColor: paymentMethod === 'Online' ? '#0084FF' : activeTheme.cardBorder,
+                    backgroundColor: 'rgba(0, 132, 255, 0.08)',
+                    borderColor: 'rgba(0, 132, 255, 0.35)',
                   },
                 ]}
               >
-                <MaterialCommunityIcons name="shield-check" size={28} color="#0084FF" />
-                <Text style={[styles.payTitle, { color: activeTheme.textPrimary }]}>Razorpay Online (UPI / Card)</Text>
-                <Text style={[styles.payDesc, { color: activeTheme.textSecondary }]}>Instant UPI (GPay, PhonePe, Paytm), Cards & NetBanking with 100% Escrow Protection</Text>
-              </TouchableOpacity>
-            </View>
-
-            {paymentMethod === 'Online' && (
-              <View style={[styles.cardFormBox, { backgroundColor: activeTheme.inputBg, borderColor: activeTheme.cardBorder }]}>
-                <Text style={[styles.inputLabel, { color: activeTheme.textPrimary }]}>Card Number</Text>
-                <TextInput
-                  style={[styles.inputField, { color: activeTheme.textPrimary, borderColor: activeTheme.cardBorder }]}
-                  value={cardNumber}
-                  onChangeText={setCardNumber}
-                  keyboardType="numeric"
-                />
-                <View style={{ flexDirection: 'row', gap: 12, marginTop: 10 }}>
-                  <View style={{ flex: 1 }}>
-                    <Text style={[styles.inputLabel, { color: activeTheme.textPrimary }]}>Expiry Date</Text>
-                    <TextInput
-                      style={[styles.inputField, { color: activeTheme.textPrimary, borderColor: activeTheme.cardBorder }]}
-                      value={cardExpiry}
-                      onChangeText={setCardExpiry}
-                    />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={[styles.inputLabel, { color: activeTheme.textPrimary }]}>CVV</Text>
-                    <TextInput
-                      style={[styles.inputField, { color: activeTheme.textPrimary, borderColor: activeTheme.cardBorder }]}
-                      value={cardCvv}
-                      onChangeText={setCardCvv}
-                      secureTextEntry
-                    />
-                  </View>
-                </View>
+                <MaterialCommunityIcons name="shield-check" size={24} color="#0084FF" />
+                <Text style={[styles.payTitle, { color: activeTheme.textPrimary, fontSize: 14 }]}>No Advance Payment Required</Text>
+                <Text style={[styles.payDesc, { color: activeTheme.textSecondary }]}>
+                  Online payment is unlocked only after the provider marks your service as completed, keeping you 100% protected if a service is cancelled or fails.
+                </Text>
               </View>
-            )}
+            </View>
           </View>
         )}
 
@@ -3396,7 +3358,7 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
                       ? 'Proceed to Provider Confirmation'
                       : currentStep === 10
                       ? radarStatus === 'accepted'
-                        ? 'Continue to Payment'
+                        ? 'Continue to Confirmation'
                         : radarStatus === 'rejected' || radarStatus === 'cancelled'
                         ? 'Switch Provider'
                         : radarStatus === 'timeout'

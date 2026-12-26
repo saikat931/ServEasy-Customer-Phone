@@ -542,7 +542,7 @@ export const Bookings = React.memo(function Bookings({
     try {
       const bookingId = parseInt(payModalBooking.id, 10);
       const amount = payModalBooking.price;
-      const orderRes = await createRazorpayOrderApi(bookingId, amount);
+      const orderRes = await createRazorpayOrderApi(bookingId, amount, customerId || 8);
       if (!orderRes.success || !orderRes.order_id) {
         Alert.alert('Payment Error', orderRes.message || 'Could not initiate online payment order.');
         return;

@@ -98,8 +98,8 @@ export const PersonalStaffMaids: React.FC<PersonalStaffMaidsProps> = ({
   const [preferredSlot, setPreferredSlot] = useState('08:00 AM (Morning)');
   const [specialNotes, setSpecialNotes] = useState('');
 
-  // Step 5: Review & Payment
-  const [paymentMethod, setPaymentMethod] = useState<'COD' | 'Online'>('COD');
+  // Step 5: Review & Payment Terms (Pay After Completion)
+  const [paymentMethod] = useState<'COD'>('COD');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [confirmedBookingNumber, setConfirmedBookingNumber] = useState('');
   const [isLocating, setIsLocating] = useState(false);
@@ -814,36 +814,23 @@ export const PersonalStaffMaids: React.FC<PersonalStaffMaidsProps> = ({
               </View>
             </View>
 
-            {/* Payment method selector */}
-            <Text style={[styles.inputLabel, { color: activeTheme.textPrimary, marginTop: 18 }]}>Choose Payment Mode</Text>
-            <View style={{ flexDirection: 'row', gap: 12 }}>
-              <TouchableOpacity
-                onPress={() => setPaymentMethod('COD')}
-                style={[
-                  styles.payOptionBtn,
-                  {
-                    backgroundColor: paymentMethod === 'COD' ? 'rgba(5, 194, 121, 0.15)' : activeTheme.cardBg,
-                    borderColor: paymentMethod === 'COD' ? '#05c279' : activeTheme.cardBorder,
-                  },
-                ]}
-              >
-                <MaterialCommunityIcons name="cash" size={20} color="#05c279" />
-                <Text style={[styles.payOptionText, { color: activeTheme.textPrimary }]}>Pay on Arrival</Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                onPress={() => setPaymentMethod('Online')}
-                style={[
-                  styles.payOptionBtn,
-                  {
-                    backgroundColor: paymentMethod === 'Online' ? 'rgba(5, 194, 121, 0.15)' : activeTheme.cardBg,
-                    borderColor: paymentMethod === 'Online' ? '#05c279' : activeTheme.cardBorder,
-                  },
-                ]}
-              >
-                <MaterialCommunityIcons name="credit-card-outline" size={20} color="#0084FF" />
-                <Text style={[styles.payOptionText, { color: activeTheme.textPrimary }]}>Online UPI / Card</Text>
-              </TouchableOpacity>
+            {/* Payment terms (Pay After Service Completion only) */}
+            <Text style={[styles.inputLabel, { color: activeTheme.textPrimary, marginTop: 18 }]}>Payment Terms</Text>
+            <View
+              style={[
+                styles.payOptionBtn,
+                {
+                  backgroundColor: 'rgba(5, 194, 121, 0.15)',
+                  borderColor: '#05c279',
+                  justifyContent: 'flex-start',
+                  paddingHorizontal: 14,
+                },
+              ]}
+            >
+              <MaterialCommunityIcons name="cash-check" size={22} color="#05c279" />
+              <Text style={[styles.payOptionText, { color: activeTheme.textPrimary, flex: 1 }]}>
+                Pay After Completion (Cash / UPI / Online after service)
+              </Text>
             </View>
           </View>
         )}

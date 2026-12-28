@@ -1374,9 +1374,9 @@ export function Home() {
               onNavigateToContact={() => setCurrentScreen('contact')}
               onOpenAbout={() => setAboutModalVisible(true)}
               onNavigateToWishlist={() => setCurrentScreen('wishlist')}
-              onNavigateToVehicleWash={(vehicleType?: string) => {
+              onNavigateToVehicleWash={(vehicleType?: string, serviceMode: 'wash' | 'repair' = 'wash') => {
                 const chosenType = vehicleType || 'Car';
-                setAutomotiveServiceMode('wash');
+                setAutomotiveServiceMode(serviceMode);
                 setInitialVehicleType(chosenType);
                 setWashSessionKey(k => k + 1);
                 const activeUser = currentUserRef.current || currentUser;
@@ -1774,9 +1774,10 @@ export function Home() {
         theme={theme}
         activeTheme={activeTheme}
         onNavigateTab={handleTabSelect}
-        onNavigateToVehicleWash={(vehicleType?: string) => {
+        onNavigateToVehicleWash={(vehicleType?: string, serviceMode: 'wash' | 'repair' = 'wash') => {
           setSidebarOpen(false);
           const chosenType = vehicleType || 'Car';
+          setAutomotiveServiceMode(serviceMode);
           setInitialVehicleType(chosenType);
           setWashSessionKey(k => k + 1);
           const activeUser = currentUserRef.current || currentUser;
@@ -2390,7 +2391,7 @@ interface HomeFeedProps {
   onOpenAbout?: () => void;
   onNavigateToWishlist?: () => void;
   currentUser?: CustomerUserSession;
-  onNavigateToVehicleWash?: (vehicleType?: string) => void;
+  onNavigateToVehicleWash?: (vehicleType?: string, serviceMode?: 'wash' | 'repair') => void;
   onNavigateToMaids?: () => void;
   onNavigateTab?: (tab: 'home' | 'services' | 'bookings' | 'notifications' | 'profile') => void;
 }
@@ -2922,8 +2923,12 @@ const HomeFeed = React.memo(function HomeFeed({
                               const isLuxury = subLower.includes('luxury') || subLower.includes('sports');
                               const vType = isBike ? 'Bike' : isScooter ? 'Scooter' : isSuv ? 'SUV' : isLuxury ? 'Luxury' : 'Car';
 
-                              if (sub.slug === 'car-wash' || sub.slug === 'bike-wash' || subLower.includes('wash')) {
-                                if (onNavigateToVehicleWash) onNavigateToVehicleWash(vType);
+                              const isRepairSub = sub.slug === 'vehicle-repair' || subLower.includes('vehicle repair') || (cat.id === 1 && subLower.includes('repair'));
+                              if (isRepairSub) {
+                                if (onNavigateToVehicleWash) onNavigateToVehicleWash(vType, 'repair');
+                                else onNavigateToListing(meta.filterTag, sub.name);
+                              } else if (sub.slug === 'car-wash' || sub.slug === 'bike-wash' || subLower.includes('wash')) {
+                                if (onNavigateToVehicleWash) onNavigateToVehicleWash(vType, 'wash');
                                 else onNavigateToListing(meta.filterTag, sub.name);
                               } else if (sub.slug === 'house-maid' || sub.slug === 'baby-sitter' || sub.name.toLowerCase().includes('maid')) {
                                 if (onNavigateToMaids) onNavigateToMaids();
@@ -3109,8 +3114,12 @@ const HomeFeed = React.memo(function HomeFeed({
                       const isLuxury = subLower.includes('luxury') || subLower.includes('sports');
                       const vType = isBike ? 'Bike' : isScooter ? 'Scooter' : isSuv ? 'SUV' : isLuxury ? 'Luxury' : 'Car';
 
-                      if (sub.slug === 'car-wash' || sub.slug === 'bike-wash' || subLower.includes('wash')) {
-                        if (onNavigateToVehicleWash) onNavigateToVehicleWash(vType);
+                      const isRepairSub = sub.slug === 'vehicle-repair' || subLower.includes('vehicle repair') || (sub.categoryName?.toLowerCase().includes('auto') && subLower.includes('repair'));
+                      if (isRepairSub) {
+                        if (onNavigateToVehicleWash) onNavigateToVehicleWash(vType, 'repair');
+                        else setSearchQuery(sub.name);
+                      } else if (sub.slug === 'car-wash' || sub.slug === 'bike-wash' || subLower.includes('wash')) {
+                        if (onNavigateToVehicleWash) onNavigateToVehicleWash(vType, 'wash');
                         else setSearchQuery(sub.name);
                       } else if (sub.slug === 'house-maid' || sub.name.toLowerCase().includes('maid')) {
                         if (onNavigateToMaids) onNavigateToMaids();

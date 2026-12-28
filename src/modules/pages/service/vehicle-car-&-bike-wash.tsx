@@ -1727,7 +1727,9 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
               Select Service Provider
             </Text>
             <Text style={[styles.stepDesc, { color: activeTheme.textSecondary }]}>
-              Choose from verified certified auto detailing centers in your vicinity.
+              {isRepair
+                ? 'Choose from verified repair mechanics and garages in your vicinity.'
+                : 'Choose from verified certified auto detailing centers in your vicinity.'}
             </Text>
 
             {isSwitchingProvider && (
@@ -1758,7 +1760,9 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
                   No Providers Online
                 </Text>
                 <Text style={{ color: activeTheme.textSecondary, textAlign: 'center', marginTop: 6, fontSize: 13, lineHeight: 18 }}>
-                  All verified service providers for {vehicleType} wash are currently offline or off-duty. Please check back shortly when providers go online.
+                  {isRepair
+                    ? `All verified mechanics for ${vehicleType} repair are currently offline or unavailable. Please check back shortly when a mechanic goes online.`
+                    : `All verified service providers for ${vehicleType} wash are currently offline or off-duty. Please check back shortly when providers go online.`}
                 </Text>
               </View>
             ) : (

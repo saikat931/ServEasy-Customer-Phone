@@ -1373,6 +1373,28 @@ export async function fetchVehicleWashProvidersFromApi(forceRefresh: boolean = f
   return [];
 }
 
+export function doesAutomotiveServiceMatchVehicleType(
+  srv: any,
+  vehicleType?: string
+): boolean {
+  if (!vehicleType) return true;
+  let typesArr: string[] = [];
+  if (srv?.vehicle_types) {
+    try {
+      const parsed = typeof srv.vehicle_types === 'string' ? JSON.parse(srv.vehicle_types) : srv.vehicle_types;
+      if (Array.isArray(parsed)) {
+        typesArr = parsed.map((x: any) => String(x).trim().toLowerCase()).filter(Boolean);
+      }
+    } catch {}
+  }
+  if (typesArr.length === 0) {
+    return true;
+  }
+  const target = vehicleType.trim().toLowerCase();
+  const normTarget = target.includes('luxury') ? 'luxury' : target;
+  return typesArr.some(t => (t.includes('luxury') ? 'luxury' : t) === normTarget);
+}
+
 export function doesAutomotiveServiceMatchLocation(
   srv: any,
   locationOption?: 'doorstep' | 'center'
@@ -1415,6 +1437,9 @@ export function getPlansForProvider(
       return false;
     }
     if (!doesAutomotiveServiceMatchLocation(srv, locationOption)) {
+      return false;
+    }
+    if (!doesAutomotiveServiceMatchVehicleType(srv, vehicleType)) {
       return false;
     }
     const subId = parseInt(srv.subcategory_id || '0');

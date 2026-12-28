@@ -50,6 +50,7 @@ import {
   getVehicleWashPackages,
   getPlansForProvider,
   doesAutomotiveServiceMatchLocation,
+  doesAutomotiveServiceMatchVehicleType,
   getAddonsForProvider,
   saveUserAddressApi,
   fetchSavedAddressesFromApi,
@@ -538,6 +539,9 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
         const nameLower = (srv.name || '').toLowerCase();
         const slugLower = (srv.slug || '').toLowerCase();
         if (!doesAutomotiveServiceMatchLocation(srv, locationOption)) {
+          return false;
+        }
+        if (!doesAutomotiveServiceMatchVehicleType(srv, vehicleType)) {
           return false;
         }
         if (serviceMode === 'repair') {
@@ -1135,6 +1139,9 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
       const isBikeVehicle = vehicleType === 'Bike' || vehicleType === 'Scooter';
       const matchingProvService = (selectedProvider?.services || []).find((srv: any) => {
         if (!doesAutomotiveServiceMatchLocation(srv, locationOption)) {
+          return false;
+        }
+        if (!doesAutomotiveServiceMatchVehicleType(srv, vehicleType)) {
           return false;
         }
         const subId = parseInt(srv.subcategory_id || '0', 10);

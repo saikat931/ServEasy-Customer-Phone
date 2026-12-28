@@ -30,6 +30,8 @@
         "ACCESS_COARSE_LOCATION",
         "android.permission.ACCESS_COARSE_LOCATION",
         "android.permission.ACCESS_FINE_LOCATION",
+        "android.permission.CAMERA",
+        "android.permission.READ_MEDIA_IMAGES",
         "android.permission.POST_NOTIFICATIONS",
         "android.permission.VIBRATE"
       ]
@@ -59,6 +61,13 @@
           "largeIcon": "./assets/icon.png",
           "color": "#0084FF",
           "defaultChannel": "customer-booking-alerts"
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow ServEasy to access your photos to attach your vehicle image for service.",
+          "cameraPermission": "Allow ServEasy to use your camera to take a photo of your vehicle or part."
         }
       ],
       [

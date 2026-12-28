@@ -62,6 +62,10 @@ export interface BookingItem {
   serviceType?: string;
   issueCategory?: string;
   isBreakdown?: boolean;
+  serviceMetadata?: Record<string, any>;
+  vehicleImageUrl?: string;
+  partSource?: string;
+  partName?: string;
   locationType?: string;
   extras?: BookingExtra[];
   notes?: string;
@@ -1315,7 +1319,37 @@ export const Bookings = React.memo(function Bookings({
                           </Text>
                         </View>
                       ) : null}
+
+                      {(quickViewBooking.partSource || quickViewBooking.partName) ? (
+                        <View style={styles.quickViewGridItem}>
+                          <Text style={[styles.quickViewRowLabel, { color: activeTheme.textSecondary }]}>Part Request</Text>
+                          <Text style={[styles.quickViewRowValue, { color: '#30D158', fontWeight: '700' }]}>
+                            {quickViewBooking.partSource === 'customer_owned' ? 'Own Part (Replace Only)' : 'Buy Part + Replace'}
+                            {quickViewBooking.partName ? ` — ${quickViewBooking.partName}` : ''}
+                          </Text>
+                        </View>
+                      ) : null}
                     </View>
+
+                    {quickViewBooking.vehicleImageUrl ? (
+                      <View style={{ marginTop: 12 }}>
+                        <Text style={[styles.quickViewRowLabel, { color: activeTheme.textSecondary, marginBottom: 6 }]}>
+                          Uploaded Vehicle Photo
+                        </Text>
+                        <Image
+                          source={{ uri: quickViewBooking.vehicleImageUrl }}
+                          style={{
+                            width: '100%',
+                            height: 170,
+                            borderRadius: 12,
+                            borderWidth: 1,
+                            borderColor: activeTheme.cardBorder,
+                            backgroundColor: 'rgba(0,0,0,0.2)',
+                          }}
+                          resizeMode="cover"
+                        />
+                      </View>
+                    ) : null}
                   </View>
                 ) : null}
 

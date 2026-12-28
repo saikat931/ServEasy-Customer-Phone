@@ -95,8 +95,7 @@ export const CATEGORY_METADATA: Record<number, {
       { name: 'Bike Wash', slug: 'bike-wash' },
       { name: 'Vehicle Repair', slug: 'vehicle-repair' },
       { name: 'Vehicle Servicing', slug: 'vehicle-servicing' },
-      { name: 'Vehicle Parts', slug: 'vehicle-parts' },
-      { name: 'Garage Service', slug: 'garage-service' }
+      { name: 'Vehicle Parts', slug: 'vehicle-parts' }
     ]
   },
   2: {
@@ -388,9 +387,13 @@ export async function fetchServicesFromApi(params?: {
     if (res.ok) {
       const json = await res.json();
       if (json.success && Array.isArray(json.data) && json.data.length > 0) {
-        // Strictly exclude services from offline providers during live browsing / booking
+        // Strictly exclude services from offline providers or deprecated garage-service during live browsing / booking
         const activeItems = json.data.filter((s: any) => {
           if (s.provider_is_active !== undefined && (s.provider_is_active === 0 || s.provider_is_active === '0' || s.provider_is_active === false)) {
+            return false;
+          }
+          const subSlugLower = String(s.subcategory_slug || '').toLowerCase();
+          if (Number(s.subcategory_id) === 8 || subSlugLower === 'garage-service') {
             return false;
           }
           return true;
@@ -900,6 +903,9 @@ export interface SavedAddress {
   longitude?: number | null;
 }
 
+export type AutomotiveServiceMode = 'wash' | 'repair' | 'servicing' | 'parts';
+export type PartSourceMode = 'provider_supply' | 'customer_owned';
+
 export interface VehicleWashBookingPayload {
   serviceId?: number;
   subcategoryId?: number;
@@ -923,6 +929,7 @@ export interface VehicleWashBookingPayload {
   issueCategory?: string;
   isBreakdown?: boolean;
   serviceMetadata?: Record<string, any>;
+  vehicleImageBase64?: string;
   customNotes?: string;
   addons: VehicleWashAddon[];
   customerName: string;
@@ -1369,20 +1376,24 @@ export async function fetchVehicleWashProvidersFromApi(forceRefresh: boolean = f
 export function getPlansForProvider(
   provider: VehicleWashProvider | null,
   vehicleType?: string,
-  serviceMode: 'wash' | 'repair' = 'wash'
+  serviceMode: AutomotiveServiceMode = 'wash',
+  partSource: PartSourceMode = 'provider_supply'
 ): VehicleWashPackage[] {
   if (!provider) {
-    return serviceMode === 'repair'
-      ? getVehicleRepairPackages(vehicleType || 'Car')
-      : getVehicleWashPackages(vehicleType || 'Car');
+    if (serviceMode === 'repair') return getVehicleRepairPackages(vehicleType || 'Car');
+    if (serviceMode === 'servicing') return getVehicleServicingPackages(vehicleType || 'Car');
+    if (serviceMode === 'parts') return getVehiclePartsPackages(vehicleType || 'Car', partSource);
+    return getVehicleWashPackages(vehicleType || 'Car');
   }
 
   const vType = (vehicleType || 'Car').toLowerCase();
   const isBike = vType === 'bike' || vType === 'scooter';
 
   // Filter provider services by automotive domain:
-  // - repair: subcategory_id = 3 (Vehicle Repair)
-  // - wash:   subcategory_id = 2 (Bike Wash) for Bike/Scooter, subcategory_id = 1 (Car Wash) for Car/SUV/Luxury
+  // - repair:    subcategory_id = 3 (Vehicle Repair)
+  // - servicing: subcategory_id = 6 (Vehicle Servicing)
+  // - parts:     subcategory_id = 7 (Vehicle Parts)
+  // - wash:      subcategory_id = 2 (Bike Wash) for Bike/Scooter, subcategory_id = 1 (Car Wash) for Car/SUV/Luxury
   const matchingServices = (provider.services || []).filter((srv: any) => {
     if (srv.is_active !== undefined && srv.is_active !== null && String(srv.is_active) !== '1' && srv.is_active !== true) {
       return false;
@@ -1393,6 +1404,12 @@ export function getPlansForProvider(
 
     if (serviceMode === 'repair') {
       return subId === 3 || slugLower.includes('repair') || nameLower.includes('repair');
+    }
+    if (serviceMode === 'servicing') {
+      return subId === 6 || slugLower.includes('servicing') || nameLower.includes('servicing');
+    }
+    if (serviceMode === 'parts') {
+      return subId === 7 || slugLower.includes('parts') || nameLower.includes('part');
     }
     if (isBike) {
       return subId === 2 || slugLower === 'bike-wash' || nameLower.includes('bike');
@@ -1446,19 +1463,42 @@ export function getPlansForProvider(
       }
     }
     if (!Array.isArray(srvWorks) || srvWorks.length === 0) {
-      srvWorks = serviceMode === 'repair'
-        ? [
-            'Multi-point mechanical & electrical check',
-            'Brake, battery & starter inspection',
-            'On-spot repair or spare part fitment',
-            'Post-repair road & safety test',
-          ]
-        : [
-            'Complete high-pressure foam wash',
-            'Chassis & wheels degreasing',
-            'Microfiber air dry & glass clean',
-            'Tire dressing & rim gloss shine',
-          ];
+      if (serviceMode === 'repair') {
+        srvWorks = [
+          'Multi-point mechanical & electrical check',
+          'Brake, battery & starter inspection',
+          'On-spot repair or spare part fitment',
+          'Post-repair road & safety test',
+        ];
+      } else if (serviceMode === 'servicing') {
+        srvWorks = [
+          'Engine oil & oil filter inspection/change',
+          'Air filter, spark plug & fluid top-ups',
+          'Brake cleaning, clutch & belt check',
+          '40-point periodic maintenance checklist',
+        ];
+      } else if (serviceMode === 'parts') {
+        srvWorks = partSource === 'customer_owned'
+          ? [
+              'Old damaged part safe removal',
+              'Precision fitment of customer-supplied part',
+              'Torque check & alignment calibration',
+              'Post-fitment functionality test',
+            ]
+          : [
+              'Genuine OEM / verified spare part sourcing',
+              'Old part removal & professional fitment',
+              'Part + fitment warranty inspection',
+              'Post-replacement road & safety test',
+            ];
+      } else {
+        srvWorks = [
+          'Complete high-pressure foam wash',
+          'Chassis & wheels degreasing',
+          'Microfiber air dry & glass clean',
+          'Tire dressing & rim gloss shine',
+        ];
+      }
     }
 
     if (Array.isArray(srv.packages) && srv.packages.length > 0) {
@@ -1524,6 +1564,105 @@ export function getAddonsForProvider(provider: VehicleWashProvider | null, servi
   });
 
   return addonsList;
+}
+
+export function getVehicleServicingPackages(vehicleType: string): VehicleWashPackage[] {
+  const isBike = vehicleType === 'Bike' || vehicleType === 'Scooter';
+  const baseMultiplier = isBike ? 0.55 : vehicleType === 'Luxury' ? 1.65 : 1.0;
+
+  return [
+    {
+      id: 'srv-periodic',
+      name: 'Periodic Tune-Up & Oil Servicing',
+      price: Math.round(699 * baseMultiplier),
+      duration: '60-90 mins',
+      badge: 'MOST POPULAR',
+      features: [
+        'Engine oil drain, filter check & replacement',
+        'Air filter & coolant / brake fluid top-up',
+        'Chain / belt cleaning & lubrication',
+        '25-point preventive health inspection',
+      ],
+    },
+    {
+      id: 'srv-major',
+      name: 'Comprehensive Major Servicing',
+      price: Math.round(1299 * baseMultiplier),
+      duration: '120-150 mins',
+      features: [
+        'Full engine & transmission servicing',
+        'Brake pads, Spark plug & throttle body clean',
+        'AC / cooling & battery load test',
+        'Complimentary exterior waterless wipe-down',
+      ],
+    },
+  ];
+}
+
+export function getVehiclePartsPackages(
+  vehicleType: string,
+  partSource: PartSourceMode = 'provider_supply'
+): VehicleWashPackage[] {
+  const isBike = vehicleType === 'Bike' || vehicleType === 'Scooter';
+  const baseMultiplier = isBike ? 0.6 : vehicleType === 'Luxury' ? 1.5 : 1.0;
+
+  if (partSource === 'customer_owned') {
+    return [
+      {
+        id: 'parts-fit-std',
+        name: 'Own Part Replacement (Standard Fitment)',
+        price: Math.round(249 * baseMultiplier),
+        duration: '45 mins',
+        badge: 'FITMENT ONLY',
+        features: [
+          'Safe removal of worn-out part',
+          'Fitment of your self-purchased spare part',
+          'Mount, bolt torque & connection check',
+          'Post-fitment test run before handover',
+        ],
+      },
+      {
+        id: 'parts-fit-major',
+        name: 'Own Part Replacement (Heavy / Assembly)',
+        price: Math.round(499 * baseMultiplier),
+        duration: '75-90 mins',
+        features: [
+          'Complete assembly removal & cleaning',
+          'Fitment of customer-supplied OEM/aftermarket unit',
+          'Calibration, bleeding & safety road test',
+          'Doorstep or workshop execution',
+        ],
+      },
+    ];
+  }
+
+  return [
+    {
+      id: 'parts-buy-std',
+      name: 'Buy Part + Replace (Standard)',
+      price: Math.round(599 * baseMultiplier),
+      duration: '60 mins',
+      badge: 'PART + LABOR',
+      features: [
+        'Provider brings verified spare part to match your model',
+        'Professional removal of faulty component',
+        'Precision installation & alignment check',
+        'Pay only after fitment verification',
+      ],
+    },
+    {
+      id: 'parts-buy-major',
+      name: 'Buy Part + Replace (OEM / Heavy Unit)',
+      price: Math.round(1199 * baseMultiplier),
+      duration: '90-120 mins',
+      features: [
+        'OEM-grade spare part sourcing + doorstep/shop fitment',
+        'Old part handover after replacement',
+        'Full functional & diagnostic check',
+        'Final bill reflects exact approved part cost',
+      ],
+    },
+  ];
 }
 
 export function getVehicleRepairPackages(vehicleType: string): VehicleWashPackage[] {
@@ -1667,6 +1806,57 @@ export async function fetchProviderAvailabilityApi(providerId: number, date: str
   return { isSingleProvider: false, bookedSlots: [], bookedTimes: [] };
 }
 
+export async function uploadVehicleBookingImageApi(
+  image: { uri?: string; mimeType?: string; fileName?: string; base64?: string },
+  customerId?: number
+): Promise<string | null> {
+  const custId = customerId || 8;
+  try {
+    if (image.base64) {
+      const res = await fetch(`${API_BASE_URL}/upload-booking-image.php`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+          'X-Customer-Id': String(custId),
+        },
+        body: JSON.stringify({
+          customer_id: custId,
+          image_base64: image.base64,
+        }),
+      });
+      const json = await res.json();
+      if (json?.success && json?.data?.vehicle_image_url) {
+        return String(json.data.vehicle_image_url);
+      }
+    }
+    if (image.uri) {
+      const formData = new FormData();
+      formData.append('customer_id', String(custId));
+      formData.append('image', {
+        uri: image.uri,
+        name: image.fileName || `vehicle_${Date.now()}.jpg`,
+        type: image.mimeType || 'image/jpeg',
+      } as any);
+      const res = await fetch(`${API_BASE_URL}/upload-booking-image.php`, {
+        method: 'POST',
+        headers: {
+          'Accept': 'application/json',
+          'X-Customer-Id': String(custId),
+        },
+        body: formData,
+      });
+      const json = await res.json();
+      if (json?.success && json?.data?.vehicle_image_url) {
+        return String(json.data.vehicle_image_url);
+      }
+    }
+  } catch (err) {
+    console.log('[API] uploadVehicleBookingImageApi error:', err);
+  }
+  return null;
+}
+
 export async function submitVehicleWashBookingApi(payload: VehicleWashBookingPayload): Promise<{
   success: boolean;
   bookingNumber: string;
@@ -1679,8 +1869,24 @@ export async function submitVehicleWashBookingApi(payload: VehicleWashBookingPay
   const custId = payload.customerId || 8;
   const vLower = (payload.vehicleType || '').toLowerCase();
   const isBikeFallback = vLower === 'bike' || vLower === 'scooter';
-  const isRepairPayload = payload.serviceType === 'vehicle_repair' || payload.subcategoryId === 3;
-  const srvId = payload.serviceId || (isRepairPayload ? 17 : (isBikeFallback ? 19 : 2));
+  const defaultSubId =
+    payload.serviceType === 'vehicle_repair'
+      ? 3
+      : payload.serviceType === 'vehicle_servicing'
+        ? 6
+        : payload.serviceType === 'vehicle_parts'
+          ? 7
+          : (isBikeFallback ? 2 : 1);
+  const resolvedSubId = payload.subcategoryId ?? defaultSubId;
+  const defaultType =
+    resolvedSubId === 3
+      ? 'vehicle_repair'
+      : resolvedSubId === 6
+        ? 'vehicle_servicing'
+        : resolvedSubId === 7
+          ? 'vehicle_parts'
+          : (isBikeFallback ? 'bike_wash' : 'car_wash');
+  const srvId = payload.serviceId || (resolvedSubId === 3 ? 17 : (isBikeFallback ? 19 : 2));
 
   // Address with landmark and pincode
   const formattedAddress = `${payload.address}${payload.landmark ? ', Landmark: ' + payload.landmark : ''}${payload.pincode ? ', Pincode: ' + payload.pincode : ''}`;
@@ -1697,8 +1903,8 @@ export async function submitVehicleWashBookingApi(payload: VehicleWashBookingPay
       },
       body: JSON.stringify({
         service_id: srvId,
-        subcategory_id: payload.subcategoryId ?? (isRepairPayload ? 3 : (isBikeFallback ? 2 : 1)),
-        service_type: payload.serviceType || (isRepairPayload ? 'vehicle_repair' : (isBikeFallback ? 'bike_wash' : 'car_wash')),
+        subcategory_id: resolvedSubId,
+        service_type: payload.serviceType || defaultType,
         package_id: dbPackageId,
         provider_id: payload.providerId,
         customer_id: custId,
@@ -1717,7 +1923,8 @@ export async function submitVehicleWashBookingApi(payload: VehicleWashBookingPay
         issue_category: payload.issueCategory || null,
         is_breakdown: payload.isBreakdown ? 1 : 0,
         service_metadata: payload.serviceMetadata ? JSON.stringify(payload.serviceMetadata) : null,
-        location_type: payload.locationOption || 'doorstep',
+        vehicle_image_base64: payload.vehicleImageBase64 || null,
+        location_type: payload.locationOption === 'center' ? 'service_center' : 'doorstep',
         landmark: payload.landmark || null,
         pincode: payload.pincode || null,
         total_amount: payload.totalAmount,
@@ -1725,7 +1932,7 @@ export async function submitVehicleWashBookingApi(payload: VehicleWashBookingPay
         payment_method: payload.paymentMethod || 'Pay on Completion',
         notes: payload.customNotes
           ? payload.customNotes
-          : `Plan: ${payload.packageName || (isRepairPayload ? 'Repair' : 'Wash')} | Vehicle Color: ${payload.vehicleColor || 'N/A'}${payload.issueCategory ? ' | Issue: ' + payload.issueCategory : ''}${payload.isBreakdown ? ' | Breakdown: YES' : ''}${payload.customerAltPhone ? ' | Alt Contact: ' + payload.customerAltPhone : ''}`,
+          : `Plan: ${payload.packageName || (resolvedSubId === 3 ? 'Repair' : resolvedSubId === 6 ? 'Servicing' : resolvedSubId === 7 ? 'Parts Replacement' : 'Wash')} | Vehicle Color: ${payload.vehicleColor || 'N/A'}${payload.issueCategory ? ' | Issue: ' + payload.issueCategory : ''}${payload.isBreakdown ? ' | Breakdown: YES' : ''}${payload.customerAltPhone ? ' | Alt Contact: ' + payload.customerAltPhone : ''}`,
         extras: JSON.stringify(payload.addons || []),
       }),
     });
@@ -1977,7 +2184,7 @@ export async function fetchCustomerBookingsApi(customerId?: number, forceRefresh
             status: (item.status || 'pending').toLowerCase(),
             paymentMethod: item.payment_method || 'COD',
             paymentStatus: item.payment_status || 'PENDING',
-            mode: (item.location_type === 'shop' ? 'shop' : 'doorstep') as 'doorstep' | 'shop',
+            mode: ((item.location_type === 'shop' || item.location_type === 'service_center' || item.location_type === 'center') ? 'shop' : 'doorstep') as 'doorstep' | 'shop',
             rating: item.review_rating ? Number(item.review_rating) : undefined,
             reviewComment: item.review_comment || undefined,
             vehicleType: item.vehicle_type || undefined,
@@ -1989,6 +2196,23 @@ export async function fetchCustomerBookingsApi(customerId?: number, forceRefresh
             serviceType: item.service_type || undefined,
             issueCategory: item.issue_category || undefined,
             isBreakdown: Boolean(Number(item.is_breakdown || 0)),
+            ...(() => {
+              let meta: Record<string, any> = {};
+              if (item.service_metadata) {
+                try {
+                  meta = typeof item.service_metadata === 'string' ? JSON.parse(item.service_metadata) : item.service_metadata;
+                  if (!meta || typeof meta !== 'object') meta = {};
+                } catch {
+                  meta = {};
+                }
+              }
+              return {
+                serviceMetadata: Object.keys(meta).length > 0 ? meta : undefined,
+                vehicleImageUrl: meta.vehicle_image_url ? String(meta.vehicle_image_url) : undefined,
+                partSource: meta.part_source ? String(meta.part_source) : undefined,
+                partName: meta.part_name ? String(meta.part_name) : undefined,
+              };
+            })(),
             locationType: item.location_type || 'doorstep',
             extras: parsedExtras,
             notes: item.notes || undefined,

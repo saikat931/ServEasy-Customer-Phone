@@ -61,6 +61,7 @@ import {
   submitBookingReviewApi,
   pollLiveBookingEventsApi,
   ApiCategory,
+  AutomotiveServiceMode,
   CATEGORY_METADATA
 } from '../../services/api';
 import { CustomerNotificationService } from '../../services/NotificationService';
@@ -252,7 +253,7 @@ export function Home() {
   const [logoutModalVisible, setLogoutModalVisible] = useState(false);
   const [pendingScreenAfterLogin, setPendingScreenAfterLogin] = useState<string | null>(null);
   const [initialVehicleType, setInitialVehicleType] = useState<string>('Car');
-  const [automotiveServiceMode, setAutomotiveServiceMode] = useState<'wash' | 'repair'>('wash');
+  const [automotiveServiceMode, setAutomotiveServiceMode] = useState<AutomotiveServiceMode>('wash');
   const [washSessionKey, setWashSessionKey] = useState<number>(0);
 
   // User Profile state for TopNavbar profile avatar and animated fallbacks
@@ -701,24 +702,6 @@ export function Home() {
       mode: 'both'
     },
     {
-      id: '22',
-      name: 'Garage Service',
-      category: 'automotive',
-      icon: 'garage',
-      badge: 'Garage Service',
-      description: 'Full in-shop garage overhaul, suspension alignment, denting, and professional spray painting.',
-      priceLabel: 'Starts from',
-      priceValue: '$50/job',
-      packages: [
-        { id: 'gs1', name: 'Garage Mechanical Inspection', price: 50 },
-        { id: 'gs2', name: 'Full Workshop Overhaul & Denting', price: 120 }
-      ],
-      tags: 'garage service workshop bodywork denting overhaul paint',
-      rating: 4.9,
-      reviewCount: 95,
-      mode: 'shop'
-    },
-    {
       id: '6',
       name: 'Room Cleaning & Decor',
       category: 'home',
@@ -1053,14 +1036,29 @@ export function Home() {
       sSlug === 'vehicle-repair' ||
       sSlug === 'vehicle-brake-engine-tuneup' ||
       (sCat.includes('auto') && (sName.includes('repair') || sTags.includes('repair')));
+    const isServicingService =
+      sSub === 'vehicle-servicing' ||
+      sSlug === 'vehicle-servicing' ||
+      (sCat.includes('auto') && sName.includes('servicing'));
+    const isPartsService =
+      sSub === 'vehicle-parts' ||
+      sSlug === 'vehicle-parts' ||
+      (sCat.includes('auto') && (sName.includes('parts') || sName.includes('spare')));
 
-    if (isRepairService || combined.includes('wash') || sSlug === 'vehicle-car-and-bike-wash' || sSlug === 'vehicle-car-&-bike-wash') {
+    if (isRepairService || isServicingService || isPartsService || combined.includes('wash') || sSlug === 'vehicle-car-and-bike-wash' || sSlug === 'vehicle-car-&-bike-wash') {
       const isBike = combined.includes('bike') || combined.includes('motorcycle');
       const isScooter = combined.includes('scooter') || combined.includes('scooty') || combined.includes('moped');
       const isSuv = combined.includes('suv') || combined.includes('muv');
       const isLuxury = combined.includes('luxury') || combined.includes('sports');
       const chosenType = isBike ? 'Bike' : isScooter ? 'Scooter' : isSuv ? 'SUV' : isLuxury ? 'Luxury' : 'Car';
-      setAutomotiveServiceMode(isRepairService ? 'repair' : 'wash');
+      const targetMode: AutomotiveServiceMode = isPartsService
+        ? 'parts'
+        : isServicingService
+          ? 'servicing'
+          : isRepairService
+            ? 'repair'
+            : 'wash';
+      setAutomotiveServiceMode(targetMode);
       setInitialVehicleType(chosenType);
       setWashSessionKey(k => k + 1);
 
@@ -1374,7 +1372,7 @@ export function Home() {
               onNavigateToContact={() => setCurrentScreen('contact')}
               onOpenAbout={() => setAboutModalVisible(true)}
               onNavigateToWishlist={() => setCurrentScreen('wishlist')}
-              onNavigateToVehicleWash={(vehicleType?: string, serviceMode: 'wash' | 'repair' = 'wash') => {
+              onNavigateToVehicleWash={(vehicleType?: string, serviceMode: AutomotiveServiceMode = 'wash') => {
                 const chosenType = vehicleType || 'Car';
                 setAutomotiveServiceMode(serviceMode);
                 setInitialVehicleType(chosenType);
@@ -1693,7 +1691,14 @@ export function Home() {
                 setNotifications(prev => [
                   {
                     id: String(Date.now()),
-                    title: 'Vehicle Wash Booked',
+                    title:
+                      automotiveServiceMode === 'parts'
+                        ? 'Vehicle Parts Request Booked'
+                        : automotiveServiceMode === 'servicing'
+                          ? 'Vehicle Servicing Booked'
+                          : automotiveServiceMode === 'repair'
+                            ? 'Vehicle Repair Booked'
+                            : 'Vehicle Wash Booked',
                     message: `Your booking (Ref: ${ref}) has been successfully confirmed.`,
                     time: 'Just now',
                     read: false,
@@ -1774,7 +1779,7 @@ export function Home() {
         theme={theme}
         activeTheme={activeTheme}
         onNavigateTab={handleTabSelect}
-        onNavigateToVehicleWash={(vehicleType?: string, serviceMode: 'wash' | 'repair' = 'wash') => {
+        onNavigateToVehicleWash={(vehicleType?: string, serviceMode: AutomotiveServiceMode = 'wash') => {
           setSidebarOpen(false);
           const chosenType = vehicleType || 'Car';
           setAutomotiveServiceMode(serviceMode);
@@ -2391,7 +2396,7 @@ interface HomeFeedProps {
   onOpenAbout?: () => void;
   onNavigateToWishlist?: () => void;
   currentUser?: CustomerUserSession;
-  onNavigateToVehicleWash?: (vehicleType?: string, serviceMode?: 'wash' | 'repair') => void;
+  onNavigateToVehicleWash?: (vehicleType?: string, serviceMode?: AutomotiveServiceMode) => void;
   onNavigateToMaids?: () => void;
   onNavigateTab?: (tab: 'home' | 'services' | 'bookings' | 'notifications' | 'profile') => void;
 }
@@ -2911,7 +2916,10 @@ const HomeFeed = React.memo(function HomeFeed({
                       </View>
 
                       <View style={styles.subTagsRow}>
-                        {subs.slice(0, 5).map((sub, sIdx) => (
+                        {subs
+                          .filter(s => s.slug !== 'garage-service')
+                          .slice(0, 5)
+                          .map((sub, sIdx) => (
                           <TouchableOpacity
                             key={sIdx}
                             style={[styles.subTagPill, { backgroundColor: activeTheme.inputBg, borderColor: activeTheme.cardBorder }]}
@@ -2924,7 +2932,15 @@ const HomeFeed = React.memo(function HomeFeed({
                               const vType = isBike ? 'Bike' : isScooter ? 'Scooter' : isSuv ? 'SUV' : isLuxury ? 'Luxury' : 'Car';
 
                               const isRepairSub = sub.slug === 'vehicle-repair' || subLower.includes('vehicle repair') || (cat.id === 1 && subLower.includes('repair'));
-                              if (isRepairSub) {
+                              const isServicingSub = sub.slug === 'vehicle-servicing' || subLower.includes('servicing');
+                              const isPartsSub = sub.slug === 'vehicle-parts' || subLower.includes('parts');
+                              if (isPartsSub) {
+                                if (onNavigateToVehicleWash) onNavigateToVehicleWash(vType, 'parts');
+                                else onNavigateToListing(meta.filterTag, sub.name);
+                              } else if (isServicingSub) {
+                                if (onNavigateToVehicleWash) onNavigateToVehicleWash(vType, 'servicing');
+                                else onNavigateToListing(meta.filterTag, sub.name);
+                              } else if (isRepairSub) {
                                 if (onNavigateToVehicleWash) onNavigateToVehicleWash(vType, 'repair');
                                 else onNavigateToListing(meta.filterTag, sub.name);
                               } else if (sub.slug === 'car-wash' || sub.slug === 'bike-wash' || subLower.includes('wash')) {
@@ -3115,7 +3131,15 @@ const HomeFeed = React.memo(function HomeFeed({
                       const vType = isBike ? 'Bike' : isScooter ? 'Scooter' : isSuv ? 'SUV' : isLuxury ? 'Luxury' : 'Car';
 
                       const isRepairSub = sub.slug === 'vehicle-repair' || subLower.includes('vehicle repair') || (sub.categoryName?.toLowerCase().includes('auto') && subLower.includes('repair'));
-                      if (isRepairSub) {
+                      const isServicingSub = sub.slug === 'vehicle-servicing' || subLower.includes('servicing');
+                      const isPartsSub = sub.slug === 'vehicle-parts' || subLower.includes('parts');
+                      if (isPartsSub) {
+                        if (onNavigateToVehicleWash) onNavigateToVehicleWash(vType, 'parts');
+                        else setSearchQuery(sub.name);
+                      } else if (isServicingSub) {
+                        if (onNavigateToVehicleWash) onNavigateToVehicleWash(vType, 'servicing');
+                        else setSearchQuery(sub.name);
+                      } else if (isRepairSub) {
                         if (onNavigateToVehicleWash) onNavigateToVehicleWash(vType, 'repair');
                         else setSearchQuery(sub.name);
                       } else if (sub.slug === 'car-wash' || sub.slug === 'bike-wash' || subLower.includes('wash')) {

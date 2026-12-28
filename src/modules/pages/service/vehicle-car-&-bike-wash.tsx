@@ -49,6 +49,7 @@ import {
   fetchVehicleWashProvidersFromApi,
   getVehicleWashPackages,
   getPlansForProvider,
+  doesAutomotiveServiceMatchLocation,
   getAddonsForProvider,
   saveUserAddressApi,
   fetchSavedAddressesFromApi,
@@ -536,6 +537,9 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
         const subId = parseInt(srv.subcategory_id || '0');
         const nameLower = (srv.name || '').toLowerCase();
         const slugLower = (srv.slug || '').toLowerCase();
+        if (!doesAutomotiveServiceMatchLocation(srv, locationOption)) {
+          return false;
+        }
         if (serviceMode === 'repair') {
           return subId === 3 || slugLower.includes('repair') || nameLower.includes('repair');
         }
@@ -552,7 +556,7 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
         }
       });
     });
-  }, [providers, vehicleType, serviceMode]);
+  }, [providers, vehicleType, serviceMode, locationOption]);
 
   // Keep selectedProvider aligned with active providers for current vehicle type
   useEffect(() => {
@@ -566,10 +570,10 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
     }
   }, [activeProviders, vehicleType]);
 
-  // Update packages & dynamic addons when vehicleType, serviceMode, partSource, or selectedProvider changes
+  // Update packages & dynamic addons when vehicleType, serviceMode, partSource, locationOption, or selectedProvider changes
   useEffect(() => {
     if (selectedProvider) {
-      const pkgs = getPlansForProvider(selectedProvider, vehicleType, serviceMode, partSource);
+      const pkgs = getPlansForProvider(selectedProvider, vehicleType, serviceMode, partSource, locationOption);
       setPackages(pkgs);
       let activePkg: VehicleWashPackage | null = null;
       if (pkgs.length > 0) {
@@ -589,7 +593,7 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
       setAvailableAddons([]);
       setSelectedAddonIds([]);
     }
-  }, [selectedProvider, vehicleType, serviceMode, partSource]);
+  }, [selectedProvider, vehicleType, serviceMode, partSource, locationOption]);
 
   // Radar animation & 30s live confirmation controller for Step 10
   useEffect(() => {
@@ -1130,6 +1134,9 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
       setIsSubmitting(true);
       const isBikeVehicle = vehicleType === 'Bike' || vehicleType === 'Scooter';
       const matchingProvService = (selectedProvider?.services || []).find((srv: any) => {
+        if (!doesAutomotiveServiceMatchLocation(srv, locationOption)) {
+          return false;
+        }
         const subId = parseInt(srv.subcategory_id || '0', 10);
         const nameLower = (srv.name || '').toLowerCase();
         const slugLower = (srv.slug || '').toLowerCase();
@@ -1956,7 +1963,7 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
                     key={prov.id}
                     onPress={() => {
                       setSelectedProvider(prov);
-                      const provPlans = getPlansForProvider(prov, vehicleType, serviceMode, partSource);
+                      const provPlans = getPlansForProvider(prov, vehicleType, serviceMode, partSource, locationOption);
                       setPackages(provPlans);
                       const prevName = selectedPackage?.name?.toLowerCase();
                       const matchedPlan = (prevName && provPlans.find(p => p.name.toLowerCase() === prevName)) || provPlans[0] || null;

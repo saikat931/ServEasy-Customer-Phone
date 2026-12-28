@@ -1373,11 +1373,27 @@ export async function fetchVehicleWashProvidersFromApi(forceRefresh: boolean = f
   return [];
 }
 
+export function doesAutomotiveServiceMatchLocation(
+  srv: any,
+  locationOption?: 'doorstep' | 'center'
+): boolean {
+  if (!locationOption) return true;
+  const modeLower = String(srv?.service_mode || '').trim().toLowerCase();
+  if (modeLower === 'doorstep') {
+    return locationOption === 'doorstep';
+  }
+  if (modeLower === 'service_center' || modeLower === 'shop' || modeLower === 'center' || modeLower === 'workshop') {
+    return locationOption === 'center';
+  }
+  return true;
+}
+
 export function getPlansForProvider(
   provider: VehicleWashProvider | null,
   vehicleType?: string,
   serviceMode: AutomotiveServiceMode = 'wash',
-  partSource: PartSourceMode = 'provider_supply'
+  partSource: PartSourceMode = 'provider_supply',
+  locationOption?: 'doorstep' | 'center'
 ): VehicleWashPackage[] {
   if (!provider) {
     if (serviceMode === 'repair') return getVehicleRepairPackages(vehicleType || 'Car');
@@ -1396,6 +1412,9 @@ export function getPlansForProvider(
   // - wash:      subcategory_id = 2 (Bike Wash) for Bike/Scooter, subcategory_id = 1 (Car Wash) for Car/SUV/Luxury
   const matchingServices = (provider.services || []).filter((srv: any) => {
     if (srv.is_active !== undefined && srv.is_active !== null && String(srv.is_active) !== '1' && srv.is_active !== true) {
+      return false;
+    }
+    if (!doesAutomotiveServiceMatchLocation(srv, locationOption)) {
       return false;
     }
     const subId = parseInt(srv.subcategory_id || '0');

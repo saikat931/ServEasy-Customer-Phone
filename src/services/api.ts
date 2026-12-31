@@ -917,6 +917,14 @@ export interface VehicleWashBookingPayload {
   pincode?: string;
   providerId: number;
   providerName: string;
+  broadcastAll?: boolean;
+  selectionMode?: 'all' | 'individual';
+  candidateOffers?: Array<{
+    provider_id: number;
+    service_id: number;
+    package_id?: string | number | null;
+  }>;
+  selectedPackageName?: string;
   packageId?: string | number | null;
   packageName: string;
   packagePrice: number;
@@ -1906,6 +1914,7 @@ export async function submitVehicleWashBookingApi(payload: VehicleWashBookingPay
   bookingNumber: string;
   message: string;
   bookingId?: number;
+  broadcastOfferedCount?: number;
 }> {
   const timestamp = new Date().toISOString().slice(0, 10).replace(/-/g, '');
   const randomSuffix = Math.floor(10000 + Math.random() * 90000);
@@ -1950,7 +1959,11 @@ export async function submitVehicleWashBookingApi(payload: VehicleWashBookingPay
         subcategory_id: resolvedSubId,
         service_type: payload.serviceType || defaultType,
         package_id: dbPackageId,
-        provider_id: payload.providerId,
+        selected_package_name: payload.selectedPackageName || payload.packageName || null,
+        provider_id: payload.broadcastAll ? null : payload.providerId,
+        broadcast_all: payload.broadcastAll ? 1 : 0,
+        selection_mode: payload.selectionMode || (payload.broadcastAll ? 'all' : 'individual'),
+        candidate_offers: payload.candidateOffers || null,
         customer_id: custId,
         schedule_date: payload.scheduleDate,
         schedule_time: payload.scheduleSlot.split('–')[0].trim(),
@@ -1989,7 +2002,10 @@ export async function submitVehicleWashBookingApi(payload: VehicleWashBookingPay
           success: true,
           bookingNumber: json.data.booking_number || generatedNumber,
           bookingId: json.data.id || json.data.booking_id,
-          message: 'Booking request placed successfully! Awaiting provider acceptance.',
+          broadcastOfferedCount: Number(json.data.broadcast_offered_count || 1),
+          message: payload.broadcastAll
+            ? `Broadcast sent to ${json.data.broadcast_offered_count || 'all'} available providers! Waiting for first accept.`
+            : 'Booking request placed successfully! Awaiting provider acceptance.',
         };
       }
       if (json.message) {
@@ -2027,6 +2043,9 @@ export async function checkBookingStatusApi(bookingId: number, customerId: numbe
   status: string;
   bookingNumber?: string;
   providerName?: string;
+  providerId?: number | null;
+  totalAmount?: number;
+  isBroadcast?: boolean;
 }> {
   try {
     const res = await fetch(`${API_BASE_URL}/bookings.php?id=${bookingId}&customer_id=${customerId}`, {
@@ -2043,6 +2062,9 @@ export async function checkBookingStatusApi(bookingId: number, customerId: numbe
           status: (json.data.status || 'pending').toLowerCase(),
           bookingNumber: json.data.booking_number,
           providerName: json.data.provider_name,
+          providerId: json.data.provider_id ? Number(json.data.provider_id) : null,
+          totalAmount: json.data.total_amount !== undefined ? Number(json.data.total_amount) : undefined,
+          isBroadcast: Number(json.data.is_broadcast || 0) === 1,
         };
       }
     }
@@ -2517,6 +2539,14 @@ export interface MaidBookingPayload {
   candidateId: number;
   candidateName: string;
   providerId: number;
+  broadcastAll?: boolean;
+  selectionMode?: 'all' | 'individual';
+  candidateOffers?: Array<{
+    provider_id: number;
+    profile_id?: number;
+    quoted_amount: number;
+  }>;
+  customerId?: number;
   scheduleDate: string;
   scheduleTimeSlot: string;
   address: string;
@@ -2693,40 +2723,52 @@ export async function fetchStaffCandidatesFromApi(specializationSlug?: string, w
 export async function submitMaidBookingApi(payload: MaidBookingPayload): Promise<{
   success: boolean;
   bookingNumber: string;
+  bookingId?: number;
   message: string;
 }> {
   const randomSuffix = Math.random().toString(36).substring(2, 8).toUpperCase();
   const fallbackBookingNumber = `MB-${randomSuffix}`;
+  const custId = payload.customerId || 8;
 
   try {
-    const body = new URLSearchParams();
-    body.append('ajax_action', 'create_maid_booking');
-    body.append('provider_id', String(payload.providerId));
-    body.append('profile_id', String(payload.candidateId));
-    body.append('subcategory_id', String(payload.specializationId));
-    body.append('schedule_date', payload.scheduleDate);
-    body.append('schedule_time', payload.scheduleTimeSlot);
-    body.append('work_type', payload.workType);
-    body.append('address', payload.address);
-    if (payload.landmark) body.append('landmark', payload.landmark);
-    body.append('pincode', payload.pincode);
-    if (payload.notes) body.append('notes', payload.notes);
-    body.append('total_amount', String(payload.totalAmount));
-    body.append('payment_method', payload.paymentMethod);
-
-    const res = await fetch(`${API_BASE_URL}/../Frontend/Web/pages/services/personal-staff-&-maids.php`, {
+    const res = await fetch(`${API_BASE_URL}/bookings.php`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: body.toString(),
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'X-Customer-Id': String(custId),
+      },
+      body: JSON.stringify({
+        ajax_action: 'create_maid_booking',
+        customer_id: custId,
+        provider_id: payload.broadcastAll ? null : payload.providerId,
+        profile_id: payload.broadcastAll ? null : payload.candidateId,
+        broadcast_all: payload.broadcastAll ? 1 : 0,
+        selection_mode: payload.selectionMode || (payload.broadcastAll ? 'all' : 'individual'),
+        candidate_offers: payload.candidateOffers || null,
+        subcategory_id: payload.specializationId,
+        schedule_date: payload.scheduleDate,
+        schedule_time: payload.scheduleTimeSlot,
+        work_type: payload.workType,
+        address: payload.address,
+        landmark: payload.landmark || '',
+        pincode: payload.pincode,
+        notes: payload.notes || '',
+        total_amount: payload.totalAmount,
+        payment_method: payload.paymentMethod,
+      }),
     });
 
     if (res.ok) {
       const data = await res.json();
-      if (data.status === 'success') {
+      if (data.success && data.data) {
         return {
           success: true,
-          bookingNumber: data.booking_number || fallbackBookingNumber,
-          message: data.message || 'Personal staff booking confirmed successfully!',
+          bookingId: Number(data.data.id || 0) || undefined,
+          bookingNumber: data.data.booking_number || fallbackBookingNumber,
+          message: payload.broadcastAll
+            ? 'Broadcast sent to all available staff/providers! First to accept confirms.'
+            : (data.message || 'Personal staff booking confirmed successfully!'),
         };
       }
     }

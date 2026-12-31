@@ -276,10 +276,13 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
   const [showMapPopup, setShowMapPopup] = useState(true);
   const [isLocating, setIsLocating] = useState(false);
 
-  // Step 3: Provider
+  // Step 3: Provider (default: broadcast to all available doorstep providers)
   const [providers, setProviders] = useState<VehicleWashProvider[]>([]);
   const [loadingProviders, setLoadingProviders] = useState(false);
+  const [providerSelectionMode, setProviderSelectionMode] = useState<'all' | 'individual'>('all');
   const [selectedProvider, setSelectedProvider] = useState<VehicleWashProvider | null>(null);
+  const [acceptedWinnerName, setAcceptedWinnerName] = useState<string | null>(null);
+  const [acceptedFinalAmount, setAcceptedFinalAmount] = useState<number | null>(null);
 
   // Step 4: Plan / Package
   const [packages, setPackages] = useState<VehicleWashPackage[]>([]);
@@ -303,6 +306,11 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
 
   // Hook provider availability for single person service provider slot blocking
   useEffect(() => {
+    if (providerSelectionMode === 'all' && locationOption === 'doorstep') {
+      setIsSingleProvider(false);
+      setBookedSlots([]);
+      return;
+    }
     const provId = selectedProvider?.id;
     if (provId && scheduleDate) {
       fetchProviderAvailabilityApi(provId, scheduleDate)
@@ -320,7 +328,7 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
         })
         .catch(() => {});
     }
-  }, [selectedProvider?.id, scheduleDate]);
+  }, [selectedProvider?.id, scheduleDate, providerSelectionMode, locationOption]);
 
   // Step 6: Vehicle Specs — start blank; cache loaded in useEffect
   const [vehicleBrand, setVehicleBrand] = useState('');
@@ -562,6 +570,39 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
     });
   }, [providers, vehicleType, serviceMode, locationOption]);
 
+  // Force individual provider for At-Shop / Service Center visits; default back to 'all' for Doorstep
+  useEffect(() => {
+    if (locationOption === 'center') {
+      setProviderSelectionMode('individual');
+    } else {
+      setProviderSelectionMode('all');
+    }
+  }, [locationOption]);
+
+  const isBroadcastMode = locationOption === 'doorstep' && providerSelectionMode === 'all';
+
+  // Pooled plans & price ranges across all active providers when broadcast mode is selected
+  const pooledPlanRanges = useMemo(() => {
+    const rangeMap = new Map<string, { min: number; max: number }>();
+    if (!isBroadcastMode || activeProviders.length === 0) {
+      return rangeMap;
+    }
+    for (const prov of activeProviders) {
+      const provPkgs = getPlansForProvider(prov, vehicleType, serviceMode, partSource, locationOption);
+      for (const pkg of provPkgs) {
+        const key = (pkg.name || '').trim().toLowerCase();
+        if (!key) continue;
+        const cur = rangeMap.get(key);
+        if (!cur) {
+          rangeMap.set(key, { min: pkg.price, max: pkg.price });
+        } else {
+          rangeMap.set(key, { min: Math.min(cur.min, pkg.price), max: Math.max(cur.max, pkg.price) });
+        }
+      }
+    }
+    return rangeMap;
+  }, [isBroadcastMode, activeProviders, vehicleType, serviceMode, partSource, locationOption]);
+
   // Keep selectedProvider aligned with active providers for current vehicle type
   useEffect(() => {
     if (activeProviders.length > 0) {
@@ -574,8 +615,41 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
     }
   }, [activeProviders, vehicleType]);
 
-  // Update packages & dynamic addons when vehicleType, serviceMode, partSource, locationOption, or selectedProvider changes
+  // Update packages & dynamic addons when vehicleType, serviceMode, partSource, locationOption, mode, or selectedProvider changes
   useEffect(() => {
+    if (isBroadcastMode && activeProviders.length > 0) {
+      const seenPlans = new Map<string, VehicleWashPackage>();
+      const addonMap = new Map<string, VehicleWashAddon>();
+      for (const prov of activeProviders) {
+        const provPkgs = getPlansForProvider(prov, vehicleType, serviceMode, partSource, locationOption);
+        for (const p of provPkgs) {
+          const key = (p.name || '').trim().toLowerCase();
+          if (key && !seenPlans.has(key)) {
+            seenPlans.set(key, p);
+          }
+          const dbAddons = getAddonsForProvider(prov, p.serviceId || prov.serviceId);
+          for (const a of dbAddons) {
+            const aKey = (a.name || '').trim().toLowerCase();
+            if (aKey && !addonMap.has(aKey)) {
+              addonMap.set(aKey, a);
+            }
+          }
+        }
+      }
+      const pkgs = Array.from(seenPlans.values());
+      setPackages(pkgs);
+      if (pkgs.length > 0) {
+        const match = pkgs.find(p => p.name.trim().toLowerCase() === (selectedPackage?.name || '').trim().toLowerCase()) || pkgs[0];
+        setSelectedPackage(match);
+      } else {
+        setSelectedPackage(null);
+      }
+      const pooledAddons = Array.from(addonMap.values());
+      setAvailableAddons(pooledAddons);
+      setSelectedAddonIds(prev => prev.filter(id => pooledAddons.some(a => a.id === id)));
+      return;
+    }
+
     if (selectedProvider) {
       const pkgs = getPlansForProvider(selectedProvider, vehicleType, serviceMode, partSource, locationOption);
       setPackages(pkgs);
@@ -597,7 +671,7 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
       setAvailableAddons([]);
       setSelectedAddonIds([]);
     }
-  }, [selectedProvider, vehicleType, serviceMode, partSource, locationOption]);
+  }, [selectedProvider, activeProviders, isBroadcastMode, vehicleType, serviceMode, partSource, locationOption]);
 
   // Radar animation & 30s live confirmation controller for Step 10
   useEffect(() => {
@@ -657,6 +731,10 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
             if (statusRes.success) {
               const st = (statusRes.status || '').toLowerCase();
               if (st === 'accepted' || st === 'confirmed' || st === 'in_progress' || st === 'completed') {
+                if (statusRes.providerName) setAcceptedWinnerName(statusRes.providerName);
+                if (statusRes.totalAmount !== undefined && !Number.isNaN(statusRes.totalAmount)) {
+                  setAcceptedFinalAmount(statusRes.totalAmount);
+                }
                 setRadarStatus('accepted');
                 spin.stop();
                 pulse.stop();
@@ -843,9 +921,12 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
     }
 
     setAwaitingModalVisible(false);
+    const targetLabel = isBroadcastMode
+      ? `all ${activeProviders.length} available providers`
+      : (selectedProvider?.businessName || 'the provider');
     const deadlineMsg = res.expiresAt
-      ? `Remains active for ${selectedProvider?.businessName || 'the provider'}. Auto-cancels on ${res.expiresAt} if not accepted.`
-      : `Remains active offline for ${selectedProvider?.businessName || 'the provider'}.`;
+      ? `Remains active for ${targetLabel}. Auto-cancels on ${res.expiresAt} if not accepted.`
+      : `Remains active offline for ${targetLabel}.`;
     setResultModal({
       visible: true,
       variant: 'awaiting',
@@ -1043,7 +1124,7 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
     }
 
     if (currentStep === 3) {
-      if (!selectedProvider || activeProviders.length === 0) {
+      if (activeProviders.length === 0 || (!isBroadcastMode && !selectedProvider)) {
         Alert.alert(
           'Provider Offline',
           'There are currently no active service providers online for this service. Please wait until a provider goes online or check back soon.'
@@ -1054,7 +1135,7 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
         if (packages.length === 0) {
           Alert.alert(
             'No Plans Available',
-            `${selectedProvider.businessName} has no active plans for ${vehicleType}. Please choose another provider.`
+            `${isBroadcastMode ? 'Available providers have' : `${selectedProvider?.businessName || 'Provider'} has`} no active plans for ${vehicleType}. Please choose another option.`
           );
           return;
         }
@@ -1210,6 +1291,29 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
       if (vehicleImageUrl) {
         metadataObj.vehicle_image_url = vehicleImageUrl;
       }
+      const targetPlanNameLower = (selectedPackage?.name || '').trim().toLowerCase();
+      const candidateOffersPayload = isBroadcastMode
+        ? activeProviders
+            .map(prov => {
+              const provPlans = getPlansForProvider(prov, vehicleType, serviceMode, partSource, locationOption);
+              const matchedPkg =
+                (targetPlanNameLower && provPlans.find(p => p.name.trim().toLowerCase() === targetPlanNameLower)) ||
+                provPlans[0] ||
+                null;
+              const fallbackSrv = (prov.services || []).find(
+                (srv: any) => doesAutomotiveServiceMatchLocation(srv, locationOption) && doesAutomotiveServiceMatchVehicleType(srv, vehicleType)
+              );
+              const candSrvId = matchedPkg?.serviceId || (fallbackSrv ? parseInt(fallbackSrv.id, 10) : 0) || prov.serviceId;
+              if (!candSrvId) return null;
+              return {
+                provider_id: prov.id,
+                service_id: candSrvId,
+                package_id: (matchedPkg?.id ?? null) as string | number | null,
+              };
+            })
+            .filter((item): item is { provider_id: number; service_id: number; package_id: string | number | null } => item !== null)
+        : undefined;
+
       const payload: VehicleWashBookingPayload = {
         serviceId: resolvedServiceId,
         subcategoryId: resolvedSubcategoryId,
@@ -1219,8 +1323,12 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
         address: customAddress,
         landmark,
         pincode,
-        providerId: selectedProvider?.id || 0,
-        providerName: selectedProvider?.businessName || 'Service Provider',
+        providerId: isBroadcastMode ? 0 : (selectedProvider?.id || 0),
+        providerName: isBroadcastMode ? `All Available Providers (${activeProviders.length})` : (selectedProvider?.businessName || 'Service Provider'),
+        broadcastAll: isBroadcastMode,
+        selectionMode: isBroadcastMode ? 'all' : 'individual',
+        candidateOffers: candidateOffersPayload,
+        selectedPackageName: selectedPackage?.name || modeCfg.headerDefaultTitle,
         packageId: selectedPackage?.id || null,
         packageName: selectedPackage?.name || modeCfg.headerDefaultTitle,
         packagePrice,
@@ -1963,56 +2071,107 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
                 </Text>
               </View>
             ) : (
-              activeProviders.map(prov => {
-                const isSelected = selectedProvider?.id === prov.id;
-                return (
-                  <TouchableOpacity
-                    key={prov.id}
-                    onPress={() => {
-                      setSelectedProvider(prov);
-                      const provPlans = getPlansForProvider(prov, vehicleType, serviceMode, partSource, locationOption);
-                      setPackages(provPlans);
-                      const prevName = selectedPackage?.name?.toLowerCase();
-                      const matchedPlan = (prevName && provPlans.find(p => p.name.toLowerCase() === prevName)) || provPlans[0] || null;
-                      setSelectedPackage(matchedPlan);
-                      const srvId = matchedPlan?.serviceId || prov.serviceId;
-                      const dbAddons = getAddonsForProvider(prov, srvId);
-                      setAvailableAddons(dbAddons);
-                      setSelectedAddonIds([]);
-                    }}
-                    style={[
-                      styles.providerCard,
-                      {
-                        backgroundColor: isSelected ? 'rgba(48, 209, 88, 0.12)' : activeTheme.cardBg,
-                        borderColor: isSelected ? '#30D158' : activeTheme.cardBorder,
-                      },
-                    ]}
-                  >
-                    <View style={styles.provAvatar}>
-                      <Text style={styles.provAvatarText}>{prov.avatar}</Text>
-                    </View>
-                    <View style={{ flex: 1 }}>
-                      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-                        <Text style={[styles.provName, { color: activeTheme.textPrimary }]}>{prov.businessName}</Text>
-                        <View style={styles.ratingBadge}>
-                          <MaterialCommunityIcons name="star" size={13} color="#FFD60A" />
-                          <Text style={styles.ratingText}>{prov.rating}</Text>
+              <>
+                {locationOption === 'doorstep' && (
+                  <>
+                    <TouchableOpacity
+                      onPress={() => setProviderSelectionMode('all')}
+                      style={[
+                        styles.providerCard,
+                        {
+                          backgroundColor: isBroadcastMode ? 'rgba(48, 209, 88, 0.14)' : activeTheme.cardBg,
+                          borderColor: isBroadcastMode ? '#30D158' : activeTheme.cardBorder,
+                          borderWidth: isBroadcastMode ? 2 : 1,
+                        },
+                      ]}
+                    >
+                      <View style={[styles.provAvatar, { backgroundColor: '#30D158' }]}>
+                        <MaterialCommunityIcons name="broadcast" size={22} color="#000" />
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                          <Text style={[styles.provName, { color: activeTheme.textPrimary, flex: 1 }]}>
+                            All Available Providers
+                          </Text>
+                          <View style={[styles.verifiedChip, { backgroundColor: 'rgba(48, 209, 88, 0.22)' }]}>
+                            <MaterialCommunityIcons name="lightning-bolt" size={12} color="#30D158" />
+                            <Text style={styles.verifiedText}>Fastest (Default)</Text>
+                          </View>
+                        </View>
+                        <Text style={[styles.provAddr, { color: activeTheme.textSecondary, marginTop: 4 }]}>
+                          Sends your request to all {activeProviders.length} available provider{activeProviders.length > 1 ? 's' : ''} — whoever accepts first confirms immediately.
+                        </Text>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 6, gap: 6 }}>
+                          <MaterialCommunityIcons
+                            name={isBroadcastMode ? 'radiobox-marked' : 'radiobox-blank'}
+                            size={16}
+                            color={isBroadcastMode ? '#30D158' : activeTheme.textSecondary}
+                          />
+                          <Text style={{ fontSize: 11, color: isBroadcastMode ? '#30D158' : activeTheme.textSecondary, fontWeight: '700' }}>
+                            {isBroadcastMode ? 'Selected • First Accept Wins' : 'Tap to broadcast to all providers'}
+                          </Text>
                         </View>
                       </View>
-                      <Text style={[styles.provAddr, { color: activeTheme.textSecondary }]}>
-                        <MaterialCommunityIcons name="map-marker-distance" size={13} color="#30D158" /> {prov.distanceKm} • {prov.address}
-                      </Text>
-                      <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 4, gap: 6 }}>
-                        <View style={styles.verifiedChip}>
-                          <MaterialCommunityIcons name="shield-check" size={12} color="#30D158" />
-                          <Text style={styles.verifiedText}>ServEasy Verified</Text>
-                        </View>
-                        <Text style={{ fontSize: 11, color: '#30D158', fontWeight: '600' }}>Available Now</Text>
+                    </TouchableOpacity>
+
+                    <Text style={{ fontSize: 11, fontWeight: '700', letterSpacing: 0.6, color: activeTheme.textSecondary, marginTop: 6, marginBottom: 10, textTransform: 'uppercase' }}>
+                      Or select an individual provider
+                    </Text>
+                  </>
+                )}
+
+                {activeProviders.map(prov => {
+                  const isSelected = !isBroadcastMode && selectedProvider?.id === prov.id;
+                  return (
+                    <TouchableOpacity
+                      key={prov.id}
+                      onPress={() => {
+                        setProviderSelectionMode('individual');
+                        setSelectedProvider(prov);
+                        const provPlans = getPlansForProvider(prov, vehicleType, serviceMode, partSource, locationOption);
+                        setPackages(provPlans);
+                        const prevName = selectedPackage?.name?.toLowerCase();
+                        const matchedPlan = (prevName && provPlans.find(p => p.name.toLowerCase() === prevName)) || provPlans[0] || null;
+                        setSelectedPackage(matchedPlan);
+                        const srvId = matchedPlan?.serviceId || prov.serviceId;
+                        const dbAddons = getAddonsForProvider(prov, srvId);
+                        setAvailableAddons(dbAddons);
+                        setSelectedAddonIds([]);
+                      }}
+                      style={[
+                        styles.providerCard,
+                        {
+                          backgroundColor: isSelected ? 'rgba(48, 209, 88, 0.12)' : activeTheme.cardBg,
+                          borderColor: isSelected ? '#30D158' : activeTheme.cardBorder,
+                        },
+                      ]}
+                    >
+                      <View style={styles.provAvatar}>
+                        <Text style={styles.provAvatarText}>{prov.avatar}</Text>
                       </View>
-                    </View>
-                  </TouchableOpacity>
-                );
-              })
+                      <View style={{ flex: 1 }}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                          <Text style={[styles.provName, { color: activeTheme.textPrimary }]}>{prov.businessName}</Text>
+                          <View style={styles.ratingBadge}>
+                            <MaterialCommunityIcons name="star" size={13} color="#FFD60A" />
+                            <Text style={styles.ratingText}>{prov.rating}</Text>
+                          </View>
+                        </View>
+                        <Text style={[styles.provAddr, { color: activeTheme.textSecondary }]}>
+                          <MaterialCommunityIcons name="map-marker-distance" size={13} color="#30D158" /> {prov.distanceKm} • {prov.address}
+                        </Text>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 4, gap: 6 }}>
+                          <View style={styles.verifiedChip}>
+                            <MaterialCommunityIcons name="shield-check" size={12} color="#30D158" />
+                            <Text style={styles.verifiedText}>ServEasy Verified</Text>
+                          </View>
+                          <Text style={{ fontSize: 11, color: '#30D158', fontWeight: '600' }}>Available Now</Text>
+                        </View>
+                      </View>
+                    </TouchableOpacity>
+                  );
+                })}
+              </>
             )}
           </View>
         )}
@@ -2026,7 +2185,9 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
               Select Service Plan
             </Text>
             <Text style={[styles.stepDesc, { color: activeTheme.textSecondary }]}>
-              Verified plans from {selectedProvider?.businessName || 'Provider'} for your {vehicleType}.
+              {isBroadcastMode
+                ? `Verified plans across ${activeProviders.length} available provider(s) for your ${vehicleType}. Final rate locks on first accept.`
+                : `Verified plans from ${selectedProvider?.businessName || 'Provider'} for your ${vehicleType}.`}
             </Text>
 
             {isParts && (
@@ -2119,7 +2280,15 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
                         <MaterialCommunityIcons name="clock-outline" size={12} /> {pkg.duration}
                       </Text>
                     </View>
-                    <Text style={styles.pkgPrice}>₹{pkg.price}</Text>
+                    <Text style={styles.pkgPrice}>
+                      {(() => {
+                        const r = pooledPlanRanges.get((pkg.name || '').trim().toLowerCase());
+                        if (isBroadcastMode && r && r.min !== r.max) {
+                          return `₹${r.min}–₹${r.max}`;
+                        }
+                        return `₹${pkg.price}`;
+                      })()}
+                    </Text>
                   </View>
 
                   <View style={styles.featuresList}>
@@ -2792,9 +2961,11 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
 
               <Text style={styles.summarySectionTitle}>Service Plan & Provider</Text>
               <View style={styles.summaryRow}>
-                <Text style={[styles.sumLabel, { color: activeTheme.textSecondary }]}>Provider</Text>
-                <Text style={[styles.sumVal, { color: activeTheme.textPrimary }]}>
-                  {selectedProvider?.businessName}
+                <Text style={[styles.sumLabel, { color: activeTheme.textSecondary }]}>Dispatch Mode</Text>
+                <Text style={[styles.sumVal, { color: isBroadcastMode ? '#30D158' : activeTheme.textPrimary }]}>
+                  {isBroadcastMode
+                    ? `All Available (${activeProviders.length} Providers • First Accept Wins)`
+                    : (selectedProvider?.businessName || 'Provider')}
                 </Text>
               </View>
               <View style={styles.summaryRow}>
@@ -2891,11 +3062,31 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
                 Provider Acceptance
               </Text>
               <Text style={[styles.stepDesc, { color: activeTheme.textSecondary }]}>
-                We have sent your request to{' '}
-                <Text style={{ fontWeight: '700', color: '#0084FF' }}>
-                  {selectedProvider?.businessName || 'the provider'}
-                </Text>{' '}
-                — waiting for confirmation.
+                {isAccepted ? (
+                  <>
+                    Accepted by{' '}
+                    <Text style={{ fontWeight: '700', color: '#30D158' }}>
+                      {acceptedWinnerName || selectedProvider?.businessName || 'your provider'}
+                    </Text>
+                    {acceptedFinalAmount !== null ? ` • Final Total ₹${acceptedFinalAmount.toFixed(2)}` : ''}.
+                  </>
+                ) : isBroadcastMode ? (
+                  <>
+                    Broadcasting to{' '}
+                    <Text style={{ fontWeight: '700', color: '#30D158' }}>
+                      {activeProviders.length} available provider{activeProviders.length > 1 ? 's' : ''}
+                    </Text>{' '}
+                    — whoever accepts first confirms your booking.
+                  </>
+                ) : (
+                  <>
+                    We have sent your request to{' '}
+                    <Text style={{ fontWeight: '700', color: '#0084FF' }}>
+                      {selectedProvider?.businessName || 'the provider'}
+                    </Text>{' '}
+                    — waiting for confirmation.
+                  </>
+                )}
               </Text>
 
               <View style={[styles.radarContainer, { backgroundColor: activeTheme.cardBg, borderColor: activeTheme.cardBorder }]}>
@@ -2957,12 +3148,20 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
                 >
                   <View style={styles.provAvatar}>
                     <Text style={styles.provAvatarText}>
-                      {selectedProvider?.avatar || selectedProvider?.businessName?.charAt(0) || 'P'}
+                      {(isAccepted && acceptedWinnerName)
+                        ? acceptedWinnerName.charAt(0).toUpperCase()
+                        : isBroadcastMode
+                        ? String(activeProviders.length)
+                        : (selectedProvider?.avatar || selectedProvider?.businessName?.charAt(0) || 'P')}
                     </Text>
                   </View>
                   <View style={{ flex: 1 }}>
                     <Text style={[styles.previewProvName, { color: activeTheme.textPrimary }]}>
-                      {selectedProvider?.businessName}
+                      {isAccepted && acceptedWinnerName
+                        ? acceptedWinnerName
+                        : isBroadcastMode
+                        ? `All Available Providers (${activeProviders.length})`
+                        : selectedProvider?.businessName}
                     </Text>
                     <Text style={[styles.previewProvService, { color: activeTheme.textSecondary }]}>
                       {vehicleType} • {selectedPackage?.name}
@@ -3024,14 +3223,16 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
                 </Text>
                 <Text style={[styles.radarStatusSub, { color: activeTheme.textSecondary }]}>
                   {isAccepted
-                    ? `${selectedProvider?.businessName} has accepted your booking! Tap Continue to choose your payment method.`
+                    ? `${acceptedWinnerName || selectedProvider?.businessName || 'Your provider'} has accepted your booking! Tap Continue to view/confirm payment details.`
                     : radarStatus === 'rejected'
-                    ? `${selectedProvider?.businessName} is currently unavailable for this time slot.`
+                    ? `${isBroadcastMode ? 'No providers accepted your request for' : `${selectedProvider?.businessName || 'The provider'} is currently unavailable for`} this time slot.`
                     : radarStatus === 'cancelled'
                     ? 'This booking request has been cancelled.'
                     : isTimedOut
-                    ? 'The provider has not responded yet. Retry sending the request, keep it awaiting offline, switch provider, or cancel.'
-                    : 'The service provider has been instantly notified of your wash request and schedule.'}
+                    ? 'Providers have not responded yet. Retry sending the request, keep it awaiting offline, switch provider, or cancel.'
+                    : isBroadcastMode
+                    ? `All ${activeProviders.length} eligible providers were notified simultaneously. Whoever accepts first wins your booking.`
+                    : 'The service provider has been instantly notified of your request and schedule.'}
                 </Text>
 
                 {/* LIVE 0–30s CONTROLS: Cancel always works; Awaiting faded/disabled until 30s (no countdown label) */}
@@ -3779,7 +3980,8 @@ export const VehicleCarBikeWash: React.FC<VehicleCarBikeWashProps> = ({
               Pay After Service Completion
             </Text>
             <Text style={[styles.stepDesc, { color: activeTheme.textSecondary }]}>
-              Amount Payable on Completion: ₹{totalAmount}
+              Amount Payable on Completion: ₹{(acceptedFinalAmount ?? totalAmount).toFixed(2)}
+              {isBroadcastMode && acceptedWinnerName ? ` (${acceptedWinnerName})` : ''}
             </Text>
 
             <View style={styles.payMethodsGrid}>

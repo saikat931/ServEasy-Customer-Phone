@@ -80,9 +80,10 @@ export const PersonalStaffMaids: React.FC<PersonalStaffMaidsProps> = ({
   // Step 2: Work Shift
   const [selectedShift, setSelectedShift] = useState<'Full Time' | 'Part Time' | 'Live-In' | 'Live-Out'>('Full Time');
 
-  // Step 3: Candidates
+  // Step 3: Candidates (default: broadcast to all verified providers)
   const [candidates, setCandidates] = useState<StaffCandidate[]>([]);
   const [loadingCandidates, setLoadingCandidates] = useState(true);
+  const [selectionMode, setSelectionMode] = useState<'all' | 'individual'>('all');
   const [selectedCandidate, setSelectedCandidate] = useState<StaffCandidate | null>(null);
 
   // Step 4: Address & Timing
@@ -159,8 +160,14 @@ export const PersonalStaffMaids: React.FC<PersonalStaffMaidsProps> = ({
   }, [selectedSpec, selectedShift]);
 
   // Rate calculation
+  const isBroadcastMode = selectionMode === 'all' && candidates.length > 0;
   const isMonthly = selectedShift === 'Full Time' || selectedShift === 'Live-In';
-  const baseRate = selectedCandidate
+  const candidateRates = candidates.map(c => (isMonthly ? c.monthlyRate : c.dailyRate));
+  const minCandRate = candidateRates.length > 0 ? Math.min(...candidateRates) : 450;
+  const maxCandRate = candidateRates.length > 0 ? Math.max(...candidateRates) : 450;
+  const baseRate = isBroadcastMode
+    ? minCandRate
+    : selectedCandidate
     ? isMonthly
       ? selectedCandidate.monthlyRate
       : selectedCandidate.dailyRate
@@ -198,13 +205,32 @@ export const PersonalStaffMaids: React.FC<PersonalStaffMaidsProps> = ({
 
     if (currentStep === 5) {
       setIsSubmitting(true);
+      const candidateOffers = isBroadcastMode
+        ? candidates.map(c => {
+            const cBase = isMonthly ? c.monthlyRate : c.dailyRate;
+            const cFee = isMaidsFeeInScope
+              ? (platformFeeSetting.type === 'percentage'
+                  ? Math.round(((cBase * platformFeeSetting.amount) / 100) * 100) / 100
+                  : platformFeeSetting.amount)
+              : 0;
+            return {
+              provider_id: c.providerId || 301,
+              profile_id: c.profileId || c.id,
+              quoted_amount: cBase + cFee,
+            };
+          })
+        : undefined;
+
       const payload: MaidBookingPayload = {
         specializationId: selectedSpec.id,
         specializationName: selectedSpec.name,
         workType: selectedShift,
-        candidateId: selectedCandidate?.id || 1,
-        candidateName: selectedCandidate?.name || 'Verified Staff',
-        providerId: selectedCandidate?.providerId || 301,
+        candidateId: isBroadcastMode ? 0 : (selectedCandidate?.id || 1),
+        candidateName: isBroadcastMode ? `All Available Staff (${candidates.length})` : (selectedCandidate?.name || 'Verified Staff'),
+        providerId: isBroadcastMode ? 0 : (selectedCandidate?.providerId || 301),
+        broadcastAll: isBroadcastMode,
+        selectionMode,
+        candidateOffers,
         scheduleDate: startDate,
         scheduleTimeSlot: preferredSlot.split(' ')[0],
         address: `${address}${landmark ? ' (Landmark: ' + landmark + ')' : ''}`,
@@ -444,20 +470,85 @@ export const PersonalStaffMaids: React.FC<PersonalStaffMaidsProps> = ({
             {loadingCandidates ? (
               <ActivityIndicator size="large" color="#05c279" style={{ marginTop: 40 }} />
             ) : (
-              candidates.map(cand => {
-                const isSelected = selectedCandidate?.id === cand.id;
-                return (
-                  <TouchableOpacity
-                    key={cand.id}
-                    onPress={() => setSelectedCandidate(cand)}
-                    style={[
-                      styles.candidateCard,
-                      {
-                        backgroundColor: isSelected ? 'rgba(5, 194, 121, 0.12)' : activeTheme.cardBg,
-                        borderColor: isSelected ? '#05c279' : activeTheme.cardBorder,
-                      },
-                    ]}
-                  >
+              <>
+                {candidates.length > 0 && (
+                  <>
+                    <TouchableOpacity
+                      onPress={() => setSelectionMode('all')}
+                      style={[
+                        styles.candidateCard,
+                        {
+                          backgroundColor: isBroadcastMode ? 'rgba(5, 194, 121, 0.14)' : activeTheme.cardBg,
+                          borderColor: isBroadcastMode ? '#05c279' : activeTheme.cardBorder,
+                          borderWidth: isBroadcastMode ? 2 : 1,
+                        },
+                      ]}
+                    >
+                      <View style={styles.candHeaderRow}>
+                        <View style={[styles.candAvatar, { backgroundColor: '#05c279' }]}>
+                          <MaterialCommunityIcons name="broadcast" size={22} color="#000" />
+                        </View>
+                        <View style={{ flex: 1 }}>
+                          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                            <Text style={[styles.candName, { color: activeTheme.textPrimary, flex: 1 }]}>
+                              All Available Verified Staff
+                            </Text>
+                            <View style={[styles.verifiedPill, { backgroundColor: 'rgba(5, 194, 121, 0.2)' }]}>
+                              <MaterialCommunityIcons name="lightning-bolt" size={12} color="#05c279" />
+                              <Text style={styles.verifiedPillText}>Fastest (Default)</Text>
+                            </View>
+                          </View>
+                          <Text style={[styles.candMeta, { color: activeTheme.textSecondary, marginTop: 4 }]}>
+                            Sends your request to all {candidates.length} verified staff/providers simultaneously — first to accept confirms immediately.
+                          </Text>
+                        </View>
+                      </View>
+                      <View style={[styles.candFooter, { marginTop: 10 }]}>
+                        <View>
+                          <Text style={{ fontSize: 10, color: activeTheme.textSecondary, textTransform: 'uppercase' }}>
+                            {isMonthly ? 'Monthly Salary Range' : 'Daily Rate Range'}
+                          </Text>
+                          <Text style={styles.candPrice}>
+                            {minCandRate === maxCandRate ? `₹${minCandRate}` : `₹${minCandRate}–₹${maxCandRate}`}
+                            <Text style={{ fontSize: 12, color: activeTheme.textSecondary }}>{isMonthly ? ' / mo' : ' / day'}</Text>
+                          </Text>
+                        </View>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                          <MaterialCommunityIcons
+                            name={isBroadcastMode ? 'radiobox-marked' : 'radiobox-blank'}
+                            size={18}
+                            color={isBroadcastMode ? '#05c279' : activeTheme.textSecondary}
+                          />
+                          <Text style={{ fontSize: 12, fontWeight: '700', color: isBroadcastMode ? '#05c279' : activeTheme.textSecondary }}>
+                            {isBroadcastMode ? 'Selected' : 'Select All'}
+                          </Text>
+                        </View>
+                      </View>
+                    </TouchableOpacity>
+
+                    <Text style={{ fontSize: 11, fontWeight: '700', letterSpacing: 0.6, color: activeTheme.textSecondary, marginTop: 6, marginBottom: 10, textTransform: 'uppercase' }}>
+                      Or select an individual candidate
+                    </Text>
+                  </>
+                )}
+
+                {candidates.map(cand => {
+                  const isSelected = !isBroadcastMode && selectedCandidate?.id === cand.id;
+                  return (
+                    <TouchableOpacity
+                      key={cand.id}
+                      onPress={() => {
+                        setSelectionMode('individual');
+                        setSelectedCandidate(cand);
+                      }}
+                      style={[
+                        styles.candidateCard,
+                        {
+                          backgroundColor: isSelected ? 'rgba(5, 194, 121, 0.12)' : activeTheme.cardBg,
+                          borderColor: isSelected ? '#05c279' : activeTheme.cardBorder,
+                        },
+                      ]}
+                    >
                     <View style={styles.candHeaderRow}>
                       <View style={styles.candAvatar}>
                         <Text style={styles.candAvatarText}>{cand.avatar}</Text>
@@ -535,7 +626,8 @@ export const PersonalStaffMaids: React.FC<PersonalStaffMaidsProps> = ({
                     </View>
                   </TouchableOpacity>
                 );
-              })
+              })}
+              </>
             )}
           </View>
         )}
@@ -764,9 +856,11 @@ export const PersonalStaffMaids: React.FC<PersonalStaffMaidsProps> = ({
                 <Text style={[styles.sumVal, { color: '#05c279' }]}>{selectedShift}</Text>
               </View>
               <View style={styles.summaryRow}>
-                <Text style={[styles.sumLabel, { color: activeTheme.textSecondary }]}>Selected Candidate</Text>
-                <Text style={[styles.sumVal, { color: '#0084FF' }]}>
-                  {selectedCandidate?.name} ({selectedCandidate?.experienceYears} yrs exp)
+                <Text style={[styles.sumLabel, { color: activeTheme.textSecondary }]}>Dispatch Mode</Text>
+                <Text style={[styles.sumVal, { color: isBroadcastMode ? '#05c279' : '#0084FF' }]}>
+                  {isBroadcastMode
+                    ? `All Available Staff (${candidates.length} • First Accept Wins)`
+                    : `${selectedCandidate?.name} (${selectedCandidate?.experienceYears} yrs exp)`}
                 </Text>
               </View>
 
@@ -847,7 +941,9 @@ export const PersonalStaffMaids: React.FC<PersonalStaffMaidsProps> = ({
               Staff Request Submitted!
             </Text>
             <Text style={[styles.successSub, { color: activeTheme.textSecondary }]}>
-              Our concierge team is validating schedule availability with {selectedCandidate?.name}.
+              {isBroadcastMode
+                ? `Your request was broadcast to all ${candidates.length} verified staff/providers — whoever accepts first confirms your booking.`
+                : `Our concierge team is validating schedule availability with ${selectedCandidate?.name}.`}
             </Text>
 
             <View style={[styles.bookingRefCard, { backgroundColor: activeTheme.cardBg, borderColor: activeTheme.cardBorder }]}>

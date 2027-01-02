@@ -32,7 +32,16 @@ import { Payment } from './payment';
 import { Wishlist } from './wishlist';
 import { Blog } from './blog';
 import { Contact } from './contact';
-import { VehicleCarBikeWash, PersonalStaffMaids } from './service';
+import {
+  VehicleCarBikeWash,
+  PersonalStaffMaids,
+  HomeLivingServices,
+  TransportFleetRental,
+  RoomsLodgingStays,
+  FoodDiningBooking,
+  ToursFacilitiesBooking,
+  EmergencySosDispatch,
+} from './service';
 import { ServicesCategoryListing } from '../../components/servicesCategoryListing';
 import { reverseGeocodeCoords, acquireDeviceLocation } from '../../services/locationHelper';
 
@@ -236,7 +245,22 @@ export function Home() {
   }, []);
 
   // Screen navigation state with persistent cache of mounted screens (0ms instant back/forward)
-  type AppScreen = 'home' | 'listing' | 'payment' | 'wishlist' | 'blog' | 'contact' | 'vehicle-car-&-bike-wash' | 'personal-staff-&-maids';
+  type AppScreen =
+    | 'home'
+    | 'listing'
+    | 'payment'
+    | 'wishlist'
+    | 'blog'
+    | 'contact'
+    | 'vehicle-car-&-bike-wash'
+    | 'personal-staff-&-maids'
+    | 'home-&-living-services'
+    | 'transport-&-fleet-rental'
+    | 'rooms-&-lodging-stays'
+    | 'food-&-dining'
+    | 'tours-&-facilities'
+    | 'emergency-sos';
+  const [selectedDomainSubSlug, setSelectedDomainSubSlug] = useState<string | undefined>(undefined);
   const [currentScreen, _setCurrentScreen] = useState<AppScreen>('home');
   const [visitedScreens, setVisitedScreens] = useState<Record<string, boolean>>({ home: true });
   const [visitedTabs, setVisitedTabs] = useState<Record<string, boolean>>({ home: true });
@@ -340,8 +364,8 @@ export function Home() {
         fetchServicesFromApi({ limit: 50, forceRefresh: true }),
         isUserLoggedIn ? fetchCustomerBookingsApi(currentUser.id, true) : Promise.resolve([])
       ]);
-      if (cats && cats.length > 0) setCategoriesList(cats);
-      if (srvs && srvs.length > 0) setServicesList(srvs as any);
+      if (cats) setCategoriesList(cats);
+      if (srvs) setServicesList(srvs as any);
       if ((!cats || cats.length === 0) && (!srvs || srvs.length === 0)) {
         setGlobalServerErrorVisible(true);
       }
@@ -373,8 +397,8 @@ export function Home() {
           isUserLoggedIn ? fetchCustomerBookingsApi(currentUser.id) : Promise.resolve([])
         ]);
         if (isMounted) {
-          if (cats && cats.length > 0) setCategoriesList(cats);
-          if (srvs && srvs.length > 0) setServicesList(srvs as any);
+          if (cats) setCategoriesList(cats);
+          if (srvs) setServicesList(srvs as any);
           if (isUserLoggedIn && userBookings) {
             setBookings(prev => areBookingsEqual(prev, userBookings) ? prev : userBookings);
           } else if (!isUserLoggedIn) {
@@ -609,393 +633,8 @@ export function Home() {
     setCurrentScreen('listing');
   }, [setCurrentScreen]);
 
-  // Initial services list with fallback data
-  const [servicesList, setServicesList] = useState<ServiceItem[]>([
-    {
-      id: '2',
-      name: 'Car Wash',
-      category: 'automotive',
-      icon: 'car-wash',
-      badge: 'Car Wash',
-      description: 'Professional exterior foam wash, underbody rinse, and glass cleaning at shop or doorstep.',
-      priceLabel: 'Starts from',
-      priceValue: '$25/serv',
-      packages: [
-        { id: 'v1', name: 'Express Foam Wash', price: 25 },
-        { id: 'v2', name: 'Deep Interior Sanitization', price: 45 },
-        { id: 'v3', name: 'Ultimate Ceramic Shine & Polish', price: 65 }
-      ],
-      tags: 'car wash foam detailing cleaning doorstep shop vehicle',
-      rating: 4.8,
-      reviewCount: 156,
-      mode: 'both'
-    },
-    {
-      id: '19',
-      name: 'Bike Wash',
-      category: 'automotive',
-      icon: 'motorbike',
-      badge: 'Bike Wash',
-      description: 'Complete motorcycle & scooter high-pressure jet wash, chain lube, and chrome polish.',
-      priceLabel: 'Starts from',
-      priceValue: '$20/serv',
-      packages: [
-        { id: 'bw1', name: 'Bike Wash', price: 20 }
-      ],
-      tags: 'bike wash motorcycle scooter high pressure chain lube vehicle',
-      rating: 4.7,
-      reviewCount: 78,
-      mode: 'both'
-    },
-    {
-      id: '17',
-      name: 'Vehicle Repair',
-      category: 'automotive',
-      icon: 'car-wrench',
-      badge: 'Vehicle Repair',
-      description: 'Mechanical fixes, brake pad replacement, battery installation, and engine troubleshooting.',
-      priceLabel: 'Starts from',
-      priceValue: '$45/job',
-      packages: [
-        { id: 'vr1', name: 'Brake Pad Inspection & Replacement', price: 45 },
-        { id: 'vr2', name: 'Complete Engine Computer Diagnostic', price: 60 }
-      ],
-      tags: 'vehicle repair mechanic engine brake battery diagnostics',
-      rating: 4.9,
-      reviewCount: 114,
-      mode: 'both'
-    },
-    {
-      id: '20',
-      name: 'Vehicle Servicing',
-      category: 'automotive',
-      icon: 'car-cog',
-      badge: 'Vehicle Servicing',
-      description: 'Comprehensive multi-point vehicle inspection, fluid top-up, filter change, and routine maintenance.',
-      priceLabel: 'Starts from',
-      priceValue: '$40/job',
-      packages: [
-        { id: 'vs1', name: 'Standard General Servicing', price: 40 },
-        { id: 'vs2', name: 'Comprehensive Major Service', price: 75 }
-      ],
-      tags: 'vehicle servicing inspection maintenance oil change tuning',
-      rating: 4.8,
-      reviewCount: 89,
-      mode: 'both'
-    },
-    {
-      id: '21',
-      name: 'Vehicle Parts',
-      category: 'automotive',
-      icon: 'cog-outline',
-      badge: 'Vehicle Parts',
-      description: 'Genuine OEM vehicle spare parts replacement, accessories fitting, and tyre changes.',
-      priceLabel: 'Starts from',
-      priceValue: '$35/part',
-      packages: [
-        { id: 'vp1', name: 'Minor Parts Fitting', price: 35 },
-        { id: 'vp2', name: 'Major Component Replacement', price: 85 }
-      ],
-      tags: 'vehicle parts oem spares tyres battery fitting accessories',
-      rating: 4.6,
-      reviewCount: 62,
-      mode: 'both'
-    },
-    {
-      id: '6',
-      name: 'Room Cleaning & Decor',
-      category: 'home',
-      icon: 'broom',
-      badge: 'Premium Home',
-      description: 'Deep cleaning, seasonal decoration, and thorough bathroom sanitization handled by certified hygiene experts.',
-      priceLabel: 'Starts from',
-      priceValue: '$40/room',
-      packages: [
-        { id: 'rc1', name: 'Full Room Deep Cleaning', price: 40 },
-        { id: 'rc2', name: 'Festival & Event Room Decorate', price: 75 },
-        { id: 'rc3', name: 'Bathroom Sanitizing & Clean', price: 25 }
-      ],
-      tags: 'room cleaner decorate bathroom sanitation cleaner deep wash home living',
-      rating: 4.6,
-      reviewCount: 92,
-      mode: 'doorstep'
-    },
-    {
-      id: '27',
-      name: 'Bus Ticket Booking',
-      category: 'transport',
-      icon: 'bus',
-      badge: 'Public Transit',
-      description: 'Book seats or sleeper berths for intercity transit, express lines, or premium luxury coaches on demand.',
-      priceLabel: 'Berth from',
-      priceValue: '$15/seat',
-      packages: [
-        { id: 'b1', name: 'AC Sleeper Coach Berth', price: 25 },
-        { id: 'b2', name: 'Premium Seater Express', price: 15 },
-        { id: 'b3', name: 'Non-AC Economy Transit', price: 10 }
-      ],
-      tags: 'bus travel transit ticket booking sleeper seater express intercity',
-      rating: 4.2,
-      reviewCount: 310,
-      mode: 'shop'
-    },
-    {
-      id: '9',
-      name: 'Personal Staff & Maids',
-      category: 'care',
-      icon: 'account-group-outline',
-      badge: 'Verified Staff',
-      description: 'Hire security watchmen, local guides, baby sitters, elderly care assistants, home chefs, or male/female maids.',
-      priceLabel: 'Rate from',
-      priceValue: '$12/hr',
-      packages: [
-        { id: 'p1', name: 'Male House Maid', price: 12 },
-        { id: 'p2', name: 'Female House Maid', price: 12 },
-        { id: 'p3', name: 'Home Cook / Chef', price: 15 },
-        { id: 'p4', name: 'Baby Handling & Care', price: 14 },
-        { id: 'p5', name: 'Elderly Care Assistant', price: 14 },
-        { id: 'p6', name: 'Security Watchman Guard', price: 16 },
-        { id: 'p7', name: 'Local Tourist Guide', price: 18 }
-      ],
-      tags: 'watchman guidance baby handling old man caregiving cook chef maid female male helper assistance',
-      rating: 4.9,
-      reviewCount: 84,
-      mode: 'doorstep'
-    },
-    {
-      id: '12',
-      name: 'Emergency SOS Help',
-      category: 'emergency',
-      icon: 'alert-decagram-outline',
-      badge: 'Active 24/7',
-      description: 'Immediate assistance for vehicle towing, medical dispatch, home security alarms, and locksmith emergencies.',
-      priceLabel: 'Dispatch fee',
-      priceValue: '$0/free',
-      packages: [
-        { id: 'e1', name: 'Rapid Vehicle Towing', price: 0 },
-        { id: 'e2', name: 'Home Security Dispatch', price: 0 },
-        { id: 'e3', name: 'Medical Emergency Call', price: 0 },
-        { id: 'e4', name: 'Urgent Locksmith', price: 0 }
-      ],
-      tags: 'emergency help security medical towing first aid alert sos rapid assistance',
-      rating: 5.0,
-      reviewCount: 18,
-      mode: 'doorstep'
-    },
-    {
-      id: '14',
-      name: 'Electronics & AC Services',
-      category: 'home',
-      icon: 'air-conditioner',
-      badge: 'Technicians',
-      description: 'Expert technicians for repair, diagnostics, and setup of all household appliances including ACs, fridges, and washers.',
-      priceLabel: 'Service from',
-      priceValue: '$30/device',
-      packages: [
-        { id: 'el1', name: 'AC Servicing & Gas Refill', price: 45 },
-        { id: 'el2', name: 'Refrigerator Diagnostic & Fix', price: 35 },
-        { id: 'el3', name: 'Washing Machine Repair', price: 30 },
-        { id: 'el4', name: 'Smart Home & TV Setup', price: 40 }
-      ],
-      tags: 'electronics gadget air conditioner ac fridge refrigerator washing machine kitchen appliance repairs',
-      rating: 4.7,
-      reviewCount: 112,
-      mode: 'doorstep'
-    },
-    {
-      id: '16',
-      name: 'Laundry & Dry Clean',
-      category: 'home',
-      icon: 'washing-machine',
-      badge: 'Express Care',
-      description: 'Premium clothes washing, dry cleaning, and crisp steam ironing with quick next-day delivery options.',
-      priceLabel: 'Rates from',
-      priceValue: '$3/kg',
-      packages: [
-        { id: 'l1', name: 'Regular Wash & Fold', price: 3 },
-        { id: 'l2', name: 'Premium Dry Cleaning', price: 8 },
-        { id: 'l3', name: 'Steam Ironing & Hang', price: 2 },
-        { id: 'l4', name: 'Blanket & Curtain Deep Cleaning', price: 12 }
-      ],
-      tags: 'laundry cloths washing dry clean steam iron fold laundry sheets blankets cleaning',
-      rating: 4.5,
-      reviewCount: 68,
-      mode: 'doorstep'
-    },
-    {
-      id: '17',
-      name: 'Home Painters',
-      category: 'home',
-      icon: 'format-paint',
-      badge: 'Certified Brush',
-      description: 'Full interior wall coating, exterior weatherproofing, and textured wall art designed by certified decorators.',
-      priceLabel: 'Cover from',
-      priceValue: '$2/sqft',
-      packages: [
-        { id: 'hp1', name: 'Interior Wall Painting', price: 2 },
-        { id: 'hp2', name: 'Exterior Weatherproof Coat', price: 3 },
-        { id: 'hp3', name: 'Textured Wall Art / Finish', price: 5 }
-      ],
-      tags: 'painter paint brush color interior exterior weather wall coat decor spray',
-      rating: 4.8,
-      reviewCount: 46,
-      mode: 'doorstep'
-    },
-    {
-      id: '18',
-      name: 'Pest Control Specialist',
-      category: 'home',
-      icon: 'bug-outline',
-      badge: 'Eco Friendly',
-      description: 'Complete termination of termites, bedbugs, cockroaches, and garden insects using pet-safe green chemicals.',
-      priceLabel: 'Service from',
-      priceValue: '$55/serv',
-      packages: [
-        { id: 'pc1', name: 'Termite Deep Protection', price: 90 },
-        { id: 'pc2', name: 'Roach & Bedbug Elimination', price: 55 },
-        { id: 'pc3', name: 'Garden Sprinkling Insecticide', price: 70 }
-      ],
-      tags: 'bug termite pest cockroach garden spray chemical green safe pet control exterminator',
-      rating: 4.4,
-      reviewCount: 38,
-      mode: 'doorstep'
-    },
-    {
-      id: '19',
-      name: 'Cargo Mini-Trucks',
-      category: 'transport',
-      icon: 'truck-delivery-outline',
-      badge: 'Instant Hire',
-      description: 'Instant booking of cargo loader trucks, trailers, and pickup vehicles for house relocation or heavy cargo transport.',
-      priceLabel: 'Freight from',
-      priceValue: '$18/trip',
-      packages: [
-        { id: 'tr1', name: 'Relocation Loader Truck', price: 45 },
-        { id: 'tr2', name: 'Cargo Mini Pickup Truck', price: 25 },
-        { id: 'tr3', name: 'Heavy Flatbed Trailer Trip', price: 110 }
-      ],
-      tags: 'cargo truck loader transport delivery cargo shift box package flatbed trailer relocator shifting',
-      rating: 4.7,
-      reviewCount: 220,
-      mode: 'both'
-    },
-    {
-      id: '20',
-      name: 'Car Rental & SUVs',
-      category: 'transport',
-      icon: 'car-multiple',
-      badge: 'With Driver',
-      description: 'Rent premium luxury sedans, family SUVs, or offroad vehicles with high-rated drivers for city trips or long tours.',
-      priceLabel: 'Rate from',
-      priceValue: '$60/day',
-      packages: [
-        { id: 'cr1', name: 'Premium Sedan (Daily)', price: 60 },
-        { id: 'cr2', name: 'Family SUV Hatchback (Daily)', price: 90 },
-        { id: 'cr3', name: 'Offroad Jeep 4x4 (Daily)', price: 120 }
-      ],
-      tags: 'car rent vehicle luxury driver sedan suv travel tour roadtrip tourer',
-      rating: 4.6,
-      reviewCount: 180,
-      mode: 'both'
-    },
-    {
-      id: '21',
-      name: 'Local Tours & Guides',
-      category: 'food',
-      icon: 'map-legend',
-      badge: 'Tour Guides',
-      description: 'Match with certified local tour guides to discover historical heritage monuments, local bazaars, and street food hubs.',
-      priceLabel: 'Hourly from',
-      priceValue: '$10/hr',
-      packages: [
-        { id: 'tg1', name: 'Heritage Site Private Tour', price: 25 },
-        { id: 'tg2', name: 'Bazaar Walking & Shopping', price: 15 },
-        { id: 'tg3', name: 'Street Food & Culinary Walk', price: 20 }
-      ],
-      tags: 'guide map tour sightseeing locator local historical monument street food walk walking',
-      rating: 4.9,
-      reviewCount: 95,
-      mode: 'both'
-    },
-    {
-      id: '22',
-      name: 'Hostels & PG Search',
-      category: 'stay',
-      icon: 'home-city-outline',
-      badge: 'Verify Stay',
-      description: 'Search verified paying guest (PG) accommodations, student hostels, and co-living studio spaces with active security.',
-      priceLabel: 'Starts at',
-      priceValue: '$120/mo',
-      packages: [
-        { id: 'st1', name: 'Paying Guest Sharing (PG)', price: 120 },
-        { id: 'st2', name: 'Student Dormitory Hostel Room', price: 150 },
-        { id: 'st3', name: 'Studio Co-Living Serviced Flat', price: 280 }
-      ],
-      tags: 'hostel pg staying paying guest roommate studio co living student lodging room rent',
-      rating: 4.3,
-      reviewCount: 76,
-      mode: 'shop'
-    },
-    {
-      id: '26',
-      name: 'Restaurant Orders & Dining',
-      category: 'food',
-      icon: 'silverware-fork-knife',
-      badge: 'Dine & Order',
-      description: 'Pre-book dining slots at premium partner restaurants or pre-order gourmet meals for express pickup.',
-      priceLabel: 'Table from',
-      priceValue: '$5/seat',
-      packages: [
-        { id: 'ro1', name: 'Table Booking for Couple (2)', price: 10 },
-        { id: 'ro2', name: 'Family Dining Table (4-6)', price: 20 },
-        { id: 'ro3', name: 'Meal Pre-Order & Self-Pickup', price: 5 },
-        { id: 'ro4', name: 'Event Dining Hall Rental', price: 100 }
-      ],
-      tags: 'food order restaurant dine pre book table slot dining meal eating delivery',
-      rating: 4.5,
-      reviewCount: 320,
-      mode: 'shop'
-    },
-    {
-      id: '24',
-      name: 'Shared Accommodation',
-      category: 'stay',
-      icon: 'source-fork',
-      badge: 'Roommate Finder',
-      description: 'Find budget shared rooms and match with roommates based on habits, budgets, and mutual preferences.',
-      priceLabel: 'Starts at',
-      priceValue: '$80/mo',
-      packages: [
-        { id: 'sa1', name: 'Co-living Double Occupancy', price: 80 },
-        { id: 'sa2', name: 'Shared Studio Flat Share', price: 150 },
-        { id: 'sa3', name: 'Roommate Profile Assessment Match', price: 20 }
-      ],
-      tags: 'share room roommate matching co living flatmate share apartment shared rent lodging',
-      rating: 4.2,
-      reviewCount: 54,
-      mode: 'shop'
-    },
-    {
-      id: '25',
-      name: 'Restroom & Locker Search',
-      category: 'food',
-      icon: 'map-marker-radius-outline',
-      badge: 'Locator',
-      description: 'Find verified clean public restrooms, freshen-up showers, and secure luggage storage lockers in the city.',
-      priceLabel: 'Access from',
-      priceValue: '$1/use',
-      packages: [
-        { id: 'rl1', name: 'Clean Restroom & Wash Access', price: 1 },
-        { id: 'rl2', name: 'Restroom & Shower Cabin Combo', price: 5 },
-        { id: 'rl3', name: 'Small Bag Locker (Hourly)', price: 2 },
-        { id: 'rl4', name: 'Large Luggage Locker (Daily)', price: 10 }
-      ],
-      tags: 'rest room search restroom toilet public washroom shower locker luggage locator searcher',
-      rating: 4.0,
-      reviewCount: 45,
-      mode: 'shop'
-    }
-  ]);
+  // Services list loaded live from database via backend/api/services.php
+  const [servicesList, setServicesList] = useState<ServiceItem[]>([]);
 
   // Theme Constants mapping
   const activeTheme = {
@@ -1029,7 +668,66 @@ export function Home() {
     const sSlug = ((service as any).slug || '').toLowerCase();
     const sTags = (service.tags || '').toLowerCase();
     const sSub = ((service as any).subcategory_slug || '').toLowerCase();
+    const sCatId = Number((service as any).category_id || 0);
     const combined = `${sName} ${sSlug} ${sTags} ${sSub}`;
+
+    // Route non-automotive domains BEFORE checking 'wash' (prevents Bathroom/Kitchen Wash & Laundry Washing routing to Car Wash)
+    const openDomainScreen = (screen: AppScreen) => {
+      setSelectedDomainSubSlug(sSub || sSlug || sName.replace(/\s+/g, '-'));
+      if (!isLogged) {
+        setPendingScreenAfterLogin(screen);
+        setAuthModalVisible(true);
+        return;
+      }
+      setCurrentScreen(screen);
+    };
+
+    if (
+      sCatId === 2 ||
+      sCat.includes('home') ||
+      ['room cleaning', 'home maintenance', 'bathroom wash', 'kitchen wash', 'deep cleaning', 'room decor', 'ac service', 'fridge repair', 'washer repair', 'laundry', 'dry cleaning'].some(k => combined.includes(k) || combined.includes(k.replace(' ', '-')))
+    ) {
+      openDomainScreen('home-&-living-services');
+      return;
+    }
+
+    if (
+      sCatId === 4 ||
+      sCat.includes('transport') ||
+      ['scooter rental', 'car rental', 'cargo bike', 'goods', 'cargo carrier', 'bus ticket', 'bus seat'].some(k => combined.includes(k) || combined.includes(k.replace(' ', '-')))
+    ) {
+      openDomainScreen('transport-&-fleet-rental');
+      return;
+    }
+
+    if (
+      sCatId === 5 ||
+      sCat.includes('stay') ||
+      sCat.includes('lodging') ||
+      ['one night room', 'short-period', 'short period', 'paying guest', 'shared accommodation'].some(k => combined.includes(k))
+    ) {
+      openDomainScreen('rooms-&-lodging-stays');
+      return;
+    }
+
+    if (['restaurant', 'home food delivery', 'food delivery', 'tiffin'].some(k => combined.includes(k))) {
+      openDomainScreen('food-&-dining');
+      return;
+    }
+
+    if (['sightseeing', 'heritage guide', 'restroom', 'locker'].some(k => combined.includes(k))) {
+      openDomainScreen('tours-&-facilities');
+      return;
+    }
+
+    if (
+      sCatId === 7 ||
+      sCat.includes('emergency') ||
+      ['medical emergency', 'medical-sos', 'roadside towing', 'locksmith'].some(k => combined.includes(k) || combined.includes(k.replace(' ', '-')))
+    ) {
+      openDomainScreen('emergency-sos');
+      return;
+    }
 
     const isRepairService =
       sSub === 'vehicle-repair' ||
@@ -1104,6 +802,52 @@ export function Home() {
     setBookingModalVisible(true);
   };
 
+  // Direct booking dispatcher for subcategory pills & showcase cards (opens domain wizard immediately)
+  const handleOpenSubcategoryDirect = (sub: {
+    id?: number | string;
+    name: string;
+    slug?: string;
+    category_id?: number;
+    filter?: string;
+    service_id?: number;
+    price?: string;
+  }) => {
+    const subSlug = (sub.slug || '').toLowerCase();
+    const liveMatch = servicesList.find(s =>
+      ((s as any).subcategory_slug || '').toLowerCase() === subSlug ||
+      (sub.service_id && Number(s.id) === Number(sub.service_id)) ||
+      s.name.toLowerCase() === (sub.name || '').toLowerCase()
+    );
+    if (liveMatch) {
+      handleOpenBooking({
+        ...liveMatch,
+        subcategory_slug: subSlug || (liveMatch as any).subcategory_slug,
+        category_id: sub.category_id || (liveMatch as any).category_id,
+      } as any);
+      return;
+    }
+    const parsedPrice = parseFloat(String(sub.price || '20').replace(/[^0-9.]/g, '')) || 20;
+    handleOpenBooking({
+      id: String(sub.service_id || sub.id || '0'),
+      name: sub.name,
+      category: sub.filter || 'home',
+      category_id: sub.category_id,
+      slug: subSlug,
+      subcategory_slug: subSlug,
+      subcategory_name: sub.name,
+      icon: 'cube-outline',
+      badge: sub.name,
+      description: `${sub.name} service`,
+      priceLabel: 'Starts from',
+      priceValue: `$${parsedPrice}`,
+      packages: [{ id: `sub-${sub.id || 0}`, name: sub.name, price: parsedPrice }],
+      tags: `${sub.name} ${subSlug} ${sub.filter || ''}`.toLowerCase(),
+      rating: 4.8,
+      reviewCount: 40,
+      mode: 'both',
+    } as any);
+  };
+
   // Form submission handler
   const handleConfirmBooking = () => {
     if (!fullName.trim()) {
@@ -1169,8 +913,9 @@ export function Home() {
     try {
       if (currentUser?.isLoggedIn && currentUser?.id) {
         const numId = parseInt(bookingId, 10);
+        const foundB = bookings.find(b => b.id === bookingId);
         if (!isNaN(numId)) {
-          await cancelBookingApi(numId, currentUser.id, reason || 'Cancelled by customer');
+          await cancelBookingApi(numId, currentUser.id, reason || 'Cancelled by customer', foundB?.bookingDomain || 'vehicle');
         }
       }
     } catch (e) {
@@ -1362,6 +1107,7 @@ export function Home() {
               categoriesList={categoriesList}
               currentUser={currentUser}
               onOpenBooking={handleOpenBooking}
+              onOpenSubcategoryBooking={handleOpenSubcategoryDirect}
               onNavigateToListing={handleNavigateToListing}
               isLoading={isLoading || skeletonPreviewMode}
               refreshing={refreshing}
@@ -1760,6 +1506,81 @@ export function Home() {
             />
           </SafeAreaView>
         </View>
+      )}
+
+      {/* MULTI-DOMAIN DEDICATED BOOKING WIZARDS */}
+      {(
+        [
+          ['home-&-living-services', HomeLivingServices],
+          ['transport-&-fleet-rental', TransportFleetRental],
+          ['rooms-&-lodging-stays', RoomsLodgingStays],
+          ['food-&-dining', FoodDiningBooking],
+          ['tours-&-facilities', ToursFacilitiesBooking],
+          ['emergency-sos', EmergencySosDispatch],
+        ] as Array<[AppScreen, React.ComponentType<any>]>
+      ).map(([screenKey, DomainComp]) =>
+        visitedScreens[screenKey] ? (
+          <View
+            key={screenKey}
+            style={[StyleSheet.absoluteFill, { zIndex: 100, elevation: 100 }, currentScreen !== screenKey && { display: 'none' }]}
+          >
+            <LinearGradient
+              colors={activeTheme.gradientColors}
+              style={StyleSheet.absoluteFill}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+            />
+            <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
+              <TopNavbar
+                theme={theme}
+                onThemeToggle={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+                onMenuPress={() => setSidebarOpen(true)}
+                activeTheme={activeTheme}
+                userProfile={userProfile}
+                wishlistCount={wishlistIds.length}
+                onWishlistPress={() => setCurrentScreen('wishlist')}
+                onLogoPress={handleLogoPress}
+                onProfilePress={() => handleTabSelect('profile')}
+              />
+              <DomainComp
+                theme={theme}
+                activeTheme={activeTheme}
+                currentUser={currentUser}
+                initialSubSlug={selectedDomainSubSlug}
+                onRequireLogin={() => {
+                  setPendingScreenAfterLogin(screenKey);
+                  setAuthModalVisible(true);
+                }}
+                onBack={() => {
+                  setCurrentScreen('home');
+                  if (currentUser?.isLoggedIn && currentUser?.id) {
+                    fetchCustomerBookingsApi(currentUser.id, true).then(res => {
+                      if (res) setBookings(prev => areBookingsEqual(prev, res) ? prev : res);
+                    }).catch(() => {});
+                  }
+                }}
+                onBookingComplete={(ref: string) => {
+                  if (currentUser?.isLoggedIn && currentUser?.id) {
+                    fetchCustomerBookingsApi(currentUser.id, true).then(res => {
+                      if (res && res.length > 0) setBookings(res);
+                    }).catch(() => {});
+                  }
+                  setNotifications(prev => [
+                    {
+                      id: String(Date.now()),
+                      title: 'Booking Requested',
+                      message: `Your booking (Ref: ${ref}) was sent and awaits provider confirmation.`,
+                      time: 'Just now',
+                      read: false,
+                      type: 'success',
+                    },
+                    ...prev,
+                  ]);
+                }}
+              />
+            </SafeAreaView>
+          </View>
+        ) : null
       )}
 
       {/* BOTTOM FLOATING NAVBAR (Persistent display toggle) */}
@@ -2385,6 +2206,15 @@ interface HomeFeedProps {
   servicesList: ServiceItem[];
   categoriesList?: ApiCategory[];
   onOpenBooking: (service: ServiceItem) => void;
+  onOpenSubcategoryBooking?: (sub: {
+    id?: number | string;
+    name: string;
+    slug?: string;
+    category_id?: number;
+    filter?: string;
+    service_id?: number;
+    price?: string;
+  }) => void;
   onNavigateToListing: (categoryKey: string, initialQuery?: string) => void;
   isLoading: boolean;
   refreshing: boolean;
@@ -2411,6 +2241,7 @@ const HomeFeed = React.memo(function HomeFeed({
   categoriesList = [],
   currentUser,
   onOpenBooking,
+  onOpenSubcategoryBooking,
   onNavigateToListing,
   isLoading,
   refreshing,
@@ -2435,61 +2266,15 @@ const HomeFeed = React.memo(function HomeFeed({
   const [subcatDomainFilter, setSubcatDomainFilter] = useState<string>('all');
   const [sortBy, setSortBy] = useState<'default' | 'rating' | 'price_asc' | 'price_desc'>('default');
 
-  // Resolved categories list (uses API data if loaded, otherwise falls back to Web defaults)
-  const resolvedCategories = React.useMemo(() => {
-    if (categoriesList && categoriesList.length > 0) return categoriesList;
-    return [1, 2, 3, 4, 5, 6, 7].map(id => {
-      const meta = CATEGORY_METADATA[id];
-      const names: Record<number, string> = {
-        1: 'Automotive Services',
-        2: 'Home & Living Services',
-        3: 'Personal Care & Staff',
-        4: 'Transport & Fleet Rental',
-        5: 'Rooms & Staying Flats',
-        6: 'Food & Delivery Services',
-        7: 'Emergency SOS Response'
-      };
-      return {
-        id,
-        name: names[id],
-        slug: meta.filterTag,
-        icon_class: meta.iconTheme,
-        is_active: 1,
-        badge: meta.badge,
-        description: meta.description,
-        priceFrom: meta.priceFrom,
-        priceUnit: meta.priceUnit,
-        iconTheme: meta.iconTheme,
-        materialIcon: meta.materialIcon,
-        subcategories: meta.defaultSubcategories.map((ds, idx) => ({
-          id: idx + 1,
-          category_id: id,
-          name: ds.name,
-          slug: ds.slug,
-          icon_class: 'checkmark-circle-outline',
-          is_active: 1
-        }))
-      };
-    });
-  }, [categoriesList]);
+  // Resolved categories list (strictly database-backed via categories.php?action=overview)
+  const resolvedCategories = React.useMemo(() => categoriesList || [], [categoriesList]);
 
-  // Top subcategories for the subcategories view switcher mode (matches Web top 9 subcategories)
-  const topSubcategories = React.useMemo(() => [
-    { id: 1, name: 'Car Wash', categoryName: 'Automotive', color: '#30D158', icon: 'car-wash' as const, filter: 'automotive', slug: 'car-wash', price: '$25.00' },
-    { id: 2, name: 'Bike Wash', categoryName: 'Automotive', color: '#30D158', icon: 'bicycle' as const, filter: 'automotive', slug: 'bike-wash', price: '$15.00' },
-    { id: 3, name: 'Deep Cleaning', categoryName: 'Home & Living', color: '#AF52DE', icon: 'creation' as const, filter: 'home', slug: 'deep-cleaning', price: '$49.00' },
-    { id: 4, name: 'Electronics & AC', categoryName: 'Home & Living', color: '#AF52DE', icon: 'air-conditioner' as const, filter: 'home', slug: 'electronics-ac', price: '$35.00' },
-    { id: 5, name: 'House Maid', categoryName: 'Personal Staff', color: '#FF2D55', icon: 'account-heart' as const, filter: 'care', slug: 'house-maid', price: '$18.00/hr' },
-    { id: 6, name: 'Bus Ticket Booking', categoryName: 'Transport', color: '#00C7BE', icon: 'bus' as const, filter: 'transport', slug: 'bus-ticket', price: '$12.00' },
-    { id: 7, name: 'Short-Stay Rooms', categoryName: 'Rooms & Stays', color: '#FF9F0A', icon: 'bed' as const, filter: 'stay', slug: 'short-stay-rooms', price: '$45.00/night' },
-    { id: 8, name: 'Restaurant Orders', categoryName: 'Food & Dining', color: '#FF6B35', icon: 'silverware-fork-knife' as const, filter: 'food', slug: 'restaurant-orders', price: '$10.00' },
-    { id: 9, name: 'Medical Emergency', categoryName: 'Emergency SOS', color: '#FF453A', icon: 'ambulance' as const, filter: 'emergency', slug: 'medical-emergency', price: 'Free SOS' },
-  ], []);
-
-  // Full list of all subcategories across all 7 domains (matches Web 36+ subcategories with pricing & icons)
+  // Full list of all DB-backed subcategories across active domains
   const allSubcategories = React.useMemo(() => {
     const list: Array<{
       id: number | string;
+      category_id: number;
+      service_id?: number;
       name: string;
       categoryName: string;
       color: string;
@@ -2502,84 +2287,45 @@ const HomeFeed = React.memo(function HomeFeed({
     const iconMap: Record<string, string> = {
       'car-wash': 'car-wash',
       'bike-wash': 'bicycle',
-      'vehicle-servicing': 'wrench',
+      'vehicle-servicing': 'car-cog',
       'vehicle-repair': 'car-wrench',
       'vehicle-parts': 'cog-outline',
-      'towing-breakdown': 'tow-truck',
+      'room-cleaning': 'broom',
+      'home-maintenance': 'hammer-wrench',
+      'bathroom-wash': 'shower-head',
+      'kitchen-wash': 'countertop-outline',
       'deep-cleaning': 'creation',
-      'ac-repair-service': 'air-conditioner',
-      'plumbing-services': 'pipe-wrench',
-      'electrical-repairs': 'lightning-bolt',
-      'painting-wallcare': 'format-paint',
-      'pest-control': 'bug-outline',
+      'room-decor': 'palette-outline',
+      'ac-service': 'air-conditioner',
+      'fridge-repair': 'fridge-outline',
+      'washer-repair': 'washing-machine',
+      'laundry-washing': 'washing-machine',
+      'dry-cleaning': 'tshirt-crew-outline',
       'house-maid': 'account-heart',
-      'part-time-helper': 'account-clock',
-      'elderly-care': 'hand-heart',
+      'watchman-guard': 'shield-account-outline',
+      'home-chef': 'chef-hat',
       'baby-sitter': 'baby-face-outline',
-      'professional-cook': 'silverware-fork-knife',
-      'bus-ticket': 'bus',
-      'private-cab': 'taxi',
-      'self-drive': 'car-key',
-      'airport-transfer': 'airplane',
-      'bike-rental': 'motorbike',
-      'hourly-stay': 'clock-outline',
-      'overnight-hotel': 'bed',
-      'budget-dorm': 'bunk-bed-outline',
-      'luxury-suites': 'crown',
-      'homestay': 'home-heart',
-      'restaurant-dine': 'silverware',
-      'fast-food': 'hamburger',
-      'midnight-cafe': 'coffee',
-      'gourmet-meal': 'food-variant',
-      'catering': 'glass-cocktail',
+      'elderly-care': 'hand-heart',
+      'scooter-rental': 'motorbike',
+      'car-rental': 'car-key',
+      'cargo-bike': 'bicycle-cargo',
+      'goods-cargo-carrier': 'truck-delivery-outline',
+      'bus-ticket-booking': 'bus',
+      'bus-seat-reservation': 'seat-recline-normal',
+      'one-night-room': 'bed',
+      'short-period-rooms': 'clock-outline',
+      'paying-guest-pg-stays': 'home-city-outline',
+      'shared-accommodation': 'account-multiple-outline',
+      'sightseeing-tours': 'map-legend',
+      'heritage-guide': 'compass-outline',
+      'restroom-locker-search': 'locker',
+      'restaurant-orders-dining': 'silverware-fork-knife',
+      'home-food-delivery': 'food-takeout-box-outline',
+      'medical-sos': 'ambulance',
       'roadside-towing': 'tow-truck',
-      'emergency-ambulance': 'ambulance',
-      'emergency-mechanic': 'wrench-clock',
-      'home-locksmith': 'key-wireless',
-      'fire-accident': 'fire-truck',
+      'emergency-locksmith': 'key-wireless',
     };
 
-    const priceMap: Record<string, string> = {
-      'car-wash': '$25.00',
-      'bike-wash': '$15.00',
-      'vehicle-servicing': '$60.00',
-      'vehicle-repair': '$45.00',
-      'vehicle-parts': '$30.00',
-      'towing-breakdown': '$40.00',
-      'deep-cleaning': '$49.00',
-      'ac-repair-service': '$35.00',
-      'plumbing-services': '$29.00',
-      'electrical-repairs': '$25.00',
-      'painting-wallcare': '$80.00',
-      'pest-control': '$55.00',
-      'house-maid': '$18.00/hr',
-      'part-time-helper': '$15.00/hr',
-      'elderly-care': '$22.00/hr',
-      'baby-sitter': '$20.00/hr',
-      'professional-cook': '$25.00/hr',
-      'bus-ticket': '$12.00',
-      'private-cab': '$18.00',
-      'self-drive': '$35.00/day',
-      'airport-transfer': '$28.00',
-      'bike-rental': '$15.00/day',
-      'hourly-stay': '$20.00/hr',
-      'overnight-hotel': '$45.00/night',
-      'budget-dorm': '$15.00/night',
-      'luxury-suites': '$95.00/night',
-      'homestay': '$40.00/night',
-      'restaurant-dine': '$10.00',
-      'fast-food': '$8.00',
-      'midnight-cafe': '$6.00',
-      'gourmet-meal': '$14.00',
-      'catering': '$150.00',
-      'roadside-towing': '$35.00',
-      'emergency-ambulance': 'Free SOS',
-      'emergency-mechanic': '$40.00',
-      'home-locksmith': '$30.00',
-      'fire-accident': 'Free SOS',
-    };
-
-    let idx = 1;
     resolvedCategories.forEach(cat => {
       const meta = CATEGORY_METADATA[cat.id] || {
         color: '#0084FF',
@@ -2591,15 +2337,21 @@ const HomeFeed = React.memo(function HomeFeed({
       if (cat.subcategories && cat.subcategories.length > 0) {
         cat.subcategories.forEach((sub: any) => {
           const sSlug = sub.slug || '';
+          if (sSlug === 'garage-service' || Number(sub.id) === 8) return;
+          const pNum = typeof sub.service_price === 'number' && sub.service_price > 0
+            ? `$${sub.service_price % 1 === 0 ? sub.service_price.toFixed(2) : sub.service_price.toFixed(2)}`
+            : (cat.priceFrom || '$20.00');
           list.push({
-            id: sub.id || idx++,
+            id: sub.id,
+            category_id: Number(cat.id),
+            service_id: sub.service_id ? Number(sub.service_id) : undefined,
             name: sub.name,
             categoryName: cat.name.replace(' Services', '').replace(' Response', '').replace(' Flats', ''),
             color: catColor,
             icon: iconMap[sSlug] || 'shape-outline',
             filter: catFilter,
             slug: sSlug,
-            price: priceMap[sSlug] || cat.priceFrom || '$20.00'
+            price: sSlug === 'medical-sos' ? pNum : pNum
           });
         });
       }
@@ -2607,6 +2359,9 @@ const HomeFeed = React.memo(function HomeFeed({
 
     return list;
   }, [resolvedCategories]);
+
+  // Top subcategories derived strictly from live DB-backed subcategories (never hardcoded fake items)
+  const topSubcategories = React.useMemo(() => allSubcategories.slice(0, 9), [allSubcategories]);
 
   // Displayed subcategories list based on expansion and domain filter
   const displayedSubcategories = React.useMemo(() => {
@@ -2863,9 +2618,7 @@ const HomeFeed = React.memo(function HomeFeed({
                 filterTag: cat.slug || 'all',
                 defaultSubcategories: []
               };
-              const subs = cat.subcategories && cat.subcategories.length > 0
-                ? cat.subcategories
-                : meta.defaultSubcategories;
+              const subs = cat.subcategories || [];
 
               return (
                 <GlassCard
@@ -2924,31 +2677,16 @@ const HomeFeed = React.memo(function HomeFeed({
                             key={sIdx}
                             style={[styles.subTagPill, { backgroundColor: activeTheme.inputBg, borderColor: activeTheme.cardBorder }]}
                             onPress={() => {
-                              const subLower = `${sub.slug || ''} ${sub.name || ''}`.toLowerCase();
-                              const isBike = subLower.includes('bike') || subLower.includes('motorcycle');
-                              const isScooter = subLower.includes('scooter') || subLower.includes('scooty') || subLower.includes('moped');
-                              const isSuv = subLower.includes('suv') || subLower.includes('muv');
-                              const isLuxury = subLower.includes('luxury') || subLower.includes('sports');
-                              const vType = isBike ? 'Bike' : isScooter ? 'Scooter' : isSuv ? 'SUV' : isLuxury ? 'Luxury' : 'Car';
-
-                              const isRepairSub = sub.slug === 'vehicle-repair' || subLower.includes('vehicle repair') || (cat.id === 1 && subLower.includes('repair'));
-                              const isServicingSub = sub.slug === 'vehicle-servicing' || subLower.includes('servicing');
-                              const isPartsSub = sub.slug === 'vehicle-parts' || subLower.includes('parts');
-                              if (isPartsSub) {
-                                if (onNavigateToVehicleWash) onNavigateToVehicleWash(vType, 'parts');
-                                else onNavigateToListing(meta.filterTag, sub.name);
-                              } else if (isServicingSub) {
-                                if (onNavigateToVehicleWash) onNavigateToVehicleWash(vType, 'servicing');
-                                else onNavigateToListing(meta.filterTag, sub.name);
-                              } else if (isRepairSub) {
-                                if (onNavigateToVehicleWash) onNavigateToVehicleWash(vType, 'repair');
-                                else onNavigateToListing(meta.filterTag, sub.name);
-                              } else if (sub.slug === 'car-wash' || sub.slug === 'bike-wash' || subLower.includes('wash')) {
-                                if (onNavigateToVehicleWash) onNavigateToVehicleWash(vType, 'wash');
-                                else onNavigateToListing(meta.filterTag, sub.name);
-                              } else if (sub.slug === 'house-maid' || sub.slug === 'baby-sitter' || sub.name.toLowerCase().includes('maid')) {
-                                if (onNavigateToMaids) onNavigateToMaids();
-                                else onNavigateToListing(meta.filterTag, sub.name);
+                              if (onOpenSubcategoryBooking) {
+                                onOpenSubcategoryBooking({
+                                  id: sub.id,
+                                  name: sub.name,
+                                  slug: sub.slug,
+                                  category_id: Number(cat.id),
+                                  filter: meta.filterTag,
+                                  service_id: (sub as any).service_id,
+                                  price: (sub as any).service_price ? String((sub as any).service_price) : cat.priceFrom,
+                                });
                               } else {
                                 onNavigateToListing(meta.filterTag, sub.name);
                               }
@@ -3123,41 +2861,18 @@ const HomeFeed = React.memo(function HomeFeed({
                       { backgroundColor: sub.slug.includes('emergency') || sub.slug.includes('ambulance') ? '#FF453A' : activeTheme.accentBtnBg }
                     ]}
                     onPress={() => {
-                      const subLower = `${sub.slug || ''} ${sub.name || ''}`.toLowerCase();
-                      const isBike = subLower.includes('bike') || subLower.includes('motorcycle');
-                      const isScooter = subLower.includes('scooter') || subLower.includes('scooty') || subLower.includes('moped');
-                      const isSuv = subLower.includes('suv') || subLower.includes('muv');
-                      const isLuxury = subLower.includes('luxury') || subLower.includes('sports');
-                      const vType = isBike ? 'Bike' : isScooter ? 'Scooter' : isSuv ? 'SUV' : isLuxury ? 'Luxury' : 'Car';
-
-                      const isRepairSub = sub.slug === 'vehicle-repair' || subLower.includes('vehicle repair') || (sub.categoryName?.toLowerCase().includes('auto') && subLower.includes('repair'));
-                      const isServicingSub = sub.slug === 'vehicle-servicing' || subLower.includes('servicing');
-                      const isPartsSub = sub.slug === 'vehicle-parts' || subLower.includes('parts');
-                      if (isPartsSub) {
-                        if (onNavigateToVehicleWash) onNavigateToVehicleWash(vType, 'parts');
-                        else setSearchQuery(sub.name);
-                      } else if (isServicingSub) {
-                        if (onNavigateToVehicleWash) onNavigateToVehicleWash(vType, 'servicing');
-                        else setSearchQuery(sub.name);
-                      } else if (isRepairSub) {
-                        if (onNavigateToVehicleWash) onNavigateToVehicleWash(vType, 'repair');
-                        else setSearchQuery(sub.name);
-                      } else if (sub.slug === 'car-wash' || sub.slug === 'bike-wash' || subLower.includes('wash')) {
-                        if (onNavigateToVehicleWash) onNavigateToVehicleWash(vType, 'wash');
-                        else setSearchQuery(sub.name);
-                      } else if (sub.slug === 'house-maid' || sub.name.toLowerCase().includes('maid')) {
-                        if (onNavigateToMaids) onNavigateToMaids();
-                        else setSearchQuery(sub.name);
+                      if (onOpenSubcategoryBooking) {
+                        onOpenSubcategoryBooking({
+                          id: sub.id,
+                          name: sub.name,
+                          slug: sub.slug,
+                          category_id: (sub as any).category_id,
+                          filter: sub.filter,
+                          service_id: (sub as any).service_id,
+                          price: sub.price,
+                        });
                       } else {
-                        const match = servicesList.find(s =>
-                          s.name.toLowerCase().includes(sub.name.toLowerCase()) ||
-                          s.tags.toLowerCase().includes(sub.name.toLowerCase())
-                        );
-                        if (match) {
-                          onOpenBooking(match);
-                        } else {
-                          setSearchQuery(sub.name);
-                        }
+                        setSearchQuery(sub.name);
                       }
                     }}
                   >

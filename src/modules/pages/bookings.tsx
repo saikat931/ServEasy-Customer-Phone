@@ -34,6 +34,7 @@ export interface BookingExtra {
 
 export interface BookingItem {
   id: string;
+  bookingDomain?: string;
   reference: string;
   serviceName: string;
   packageName: string;
@@ -698,7 +699,7 @@ export const Bookings = React.memo(function Bookings({
 
             return (
               <GlassCard
-                key={booking.id}
+                key={`${booking.bookingDomain || 'vehicle'}-${booking.id}`}
                 theme={theme}
                 style={styles.dashboardCard}
                 intensity={activeTheme.glassIntensity}

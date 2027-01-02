@@ -41,7 +41,9 @@ export interface ApiSubcategory {
   icon_class: string;
   is_active: number;
   category_name?: string;
+  service_id?: number;
   service_slug?: string;
+  service_price?: number;
 }
 
 export interface ApiServicePackage {
@@ -257,7 +259,7 @@ export async function fetchCategoriesFromApi(forceRefresh: boolean = false): Pro
   const timeoutId = setTimeout(() => controller.abort(), 4000);
 
   try {
-    const res = await fetch(`${API_BASE_URL}/categories.php`, {
+    const res = await fetch(`${API_BASE_URL}/categories.php?action=overview`, {
       signal: controller.signal,
       headers: { 'Accept': 'application/json' },
     });
@@ -265,90 +267,119 @@ export async function fetchCategoriesFromApi(forceRefresh: boolean = false): Pro
 
     if (res.ok) {
       const json = await res.json();
-      if (json.success && Array.isArray(json.data)) {
-        const mappedCats = json.data.map((cat: any) => {
-          const meta = CATEGORY_METADATA[cat.id] || {
-            badge: 'SERVICE',
-            description: 'Verified professional local services for you.',
-            priceFrom: '$20',
-            priceUnit: '/job',
-            iconTheme: 'cat-icon-cyan',
-            materialIcon: 'shape-outline',
-            filterTag: cat.slug || 'all',
-            color: '#0084FF',
-            defaultSubcategories: []
-          };
-          return {
-            id: cat.id,
-            name: cat.name,
-            slug: cat.slug,
-            icon_class: cat.icon_class,
-            is_active: cat.is_active,
-            badge: meta.badge,
-            description: meta.description,
-            priceFrom: meta.priceFrom,
-            priceUnit: meta.priceUnit,
-            iconTheme: meta.iconTheme,
-            materialIcon: meta.materialIcon,
-            subcategories: meta.defaultSubcategories.map((ds, idx) => ({
-              id: idx + 1,
-              category_id: cat.id,
-              name: ds.name,
-              slug: ds.slug,
-              icon_class: 'checkmark-circle-outline',
-              is_active: 1
-            }))
+      if (json.success && json.data) {
+        const rawCats = Array.isArray(json.data.categories)
+          ? json.data.categories
+          : (Array.isArray(json.data) ? json.data : []);
+        const rawSubs = Array.isArray(json.data.subcategories) ? json.data.subcategories : [];
+        const rawStats = Array.isArray(json.data.stats) ? json.data.stats : [];
+
+        const statsByCat: Record<number, { service_count: number; min_price: number | null }> = {};
+        rawStats.forEach((st: any) => {
+          const cid = Number(st.category_id);
+          statsByCat[cid] = {
+            service_count: Number(st.service_count || 0),
+            min_price: st.min_price !== null && st.min_price !== undefined ? parseFloat(st.min_price) : null,
           };
         });
+
+        const subsByCat: Record<number, ApiSubcategory[]> = {};
+        const seenSubIds = new Set<string>();
+        rawSubs.forEach((row: any) => {
+          const cid = Number(row.category_id);
+          let sid = Number(row.subcategory_id ?? row.id);
+          let sSlug = String(row.subcategory_slug ?? row.slug ?? '');
+          let sName = String(row.subcategory_name ?? row.name ?? '');
+          const srvId = row.service_id ? Number(row.service_id) : 0;
+
+          // Strictly skip uncreated subcategories (no DB service_catalog row) or deprecated Garage Service
+          if (!srvId || sid === 8 || sSlug === 'garage-service') {
+            return;
+          }
+          // Deduplicate aliases
+          if (sid === 42 || sSlug === 'babysitter') {
+            sid = 21;
+            sSlug = 'baby-sitter';
+            sName = 'Baby Sitter';
+          } else if (sid === 45 || sSlug === 'elder-care') {
+            sid = 22;
+            sSlug = 'elderly-care';
+            sName = 'Elderly Care';
+          }
+
+          const dedupeKey = `${cid}:${sid}`;
+          if (seenSubIds.has(dedupeKey)) return;
+          seenSubIds.add(dedupeKey);
+
+          if (!subsByCat[cid]) subsByCat[cid] = [];
+          subsByCat[cid].push({
+            id: sid,
+            category_id: cid,
+            name: sName,
+            slug: sSlug,
+            icon_class: String(row.icon_class || 'checkmark-circle-outline'),
+            is_active: 1,
+            category_name: row.category_name,
+            service_id: srvId,
+            service_slug: row.service_slug || undefined,
+            service_price: row.service_price !== null && row.service_price !== undefined ? parseFloat(row.service_price) : undefined,
+          });
+        });
+
+        const mappedCats = rawCats
+          .map((cat: any) => {
+            const cid = Number(cat.id);
+            const meta = CATEGORY_METADATA[cid] || {
+              badge: 'SERVICE',
+              description: 'Verified professional local services for you.',
+              priceFrom: '$20',
+              priceUnit: '/job',
+              iconTheme: 'cat-icon-cyan',
+              materialIcon: 'shape-outline',
+              filterTag: cat.slug || 'all',
+              color: '#0084FF',
+              defaultSubcategories: []
+            };
+            const subs = subsByCat[cid] || [];
+            const st = statsByCat[cid];
+            const countNum = subs.length > 0 ? subs.length : (st?.service_count || 0);
+            const priceNums = subs
+              .map(s => s.service_price)
+              .filter((p): p is number => typeof p === 'number' && !isNaN(p) && p > 0);
+            const minPriceNum = priceNums.length > 0
+              ? Math.min(...priceNums)
+              : (st?.min_price ?? null);
+
+            return {
+              id: cid,
+              name: cat.name,
+              slug: cat.slug,
+              icon_class: cat.icon_class,
+              is_active: cat.is_active,
+              badge: countNum > 0 ? `${countNum} SERVICE${countNum === 1 ? '' : 'S'}` : 'DOMAIN',
+              description: meta.description,
+              priceFrom: minPriceNum !== null ? `$${minPriceNum % 1 === 0 ? minPriceNum.toFixed(0) : minPriceNum.toFixed(2)}` : meta.priceFrom,
+              priceUnit: meta.priceUnit,
+              iconTheme: meta.iconTheme,
+              materialIcon: meta.materialIcon,
+              subcategories: subs,
+            };
+          })
+          .filter((cat: ApiCategory) => (cat.subcategories?.length || 0) > 0);
+
         memoryCache.categories = { data: mappedCats, timestamp: Date.now() };
         return mappedCats;
       }
     }
   } catch (err) {
-    // Graceful offline fallback
-    console.log('[API] Using local fallback categories (network unreachable or timeout):', err);
+    console.log('[API] Categories fetch failed or timed out:', err);
   }
 
   if (memoryCache.categories) {
     return memoryCache.categories.data;
   }
 
-  // Local fallback categories matching Web index.php
-  const fallbackCats = [1, 2, 3, 4, 5, 6, 7].map(id => {
-    const meta = CATEGORY_METADATA[id];
-    const names: Record<number, string> = {
-      1: 'Automotive Services',
-      2: 'Home & Living Services',
-      3: 'Personal Care & Staff',
-      4: 'Transport & Fleet Rental',
-      5: 'Rooms & Staying Flats',
-      6: 'Food & Delivery Services',
-      7: 'Emergency SOS Response'
-    };
-    return {
-      id,
-      name: names[id],
-      slug: meta.filterTag,
-      icon_class: meta.iconTheme,
-      is_active: 1,
-      badge: meta.badge,
-      description: meta.description,
-      priceFrom: meta.priceFrom,
-      priceUnit: meta.priceUnit,
-      iconTheme: meta.iconTheme,
-      materialIcon: meta.materialIcon,
-      subcategories: meta.defaultSubcategories.map((ds, idx) => ({
-        id: idx + 1,
-        category_id: id,
-        name: ds.name,
-        slug: ds.slug,
-        icon_class: 'checkmark-circle-outline',
-        is_active: 1
-      }))
-    };
-  });
-  memoryCache.categories = { data: fallbackCats, timestamp: Date.now() };
-  return fallbackCats;
+  return [];
 }
 
 /**
@@ -2038,7 +2069,11 @@ export async function submitVehicleWashBookingApi(payload: VehicleWashBookingPay
   };
 }
 
-export async function checkBookingStatusApi(bookingId: number, customerId: number = 8): Promise<{
+export async function checkBookingStatusApi(
+  bookingId: number,
+  customerId: number = 8,
+  bookingDomain: string = 'vehicle'
+): Promise<{
   success: boolean;
   status: string;
   bookingNumber?: string;
@@ -2048,7 +2083,7 @@ export async function checkBookingStatusApi(bookingId: number, customerId: numbe
   isBroadcast?: boolean;
 }> {
   try {
-    const res = await fetch(`${API_BASE_URL}/bookings.php?id=${bookingId}&customer_id=${customerId}`, {
+    const res = await fetch(`${API_BASE_URL}/bookings.php?id=${bookingId}&customer_id=${customerId}&booking_domain=${encodeURIComponent(bookingDomain)}`, {
       headers: {
         'Accept': 'application/json',
         'X-Customer-Id': String(customerId),
@@ -2234,8 +2269,9 @@ export async function fetchCustomerBookingsApi(customerId?: number, forceRefresh
 
           return {
             id: String(item.id),
+            bookingDomain: item.booking_domain || 'vehicle',
             reference: item.booking_number || `SE-${item.id}`,
-            serviceName: item.service_name || 'Vehicle Service',
+            serviceName: item.service_name || 'Service Booking',
             packageName: item.package_name || (item.vehicle_type ? `${item.vehicle_type} Wash` : 'Standard Package'),
             providerName: item.provider_name || 'ServEasy Verified Provider',
             price: totalAmt,
@@ -2301,7 +2337,12 @@ export async function fetchCustomerBookingsApi(customerId?: number, forceRefresh
   return [];
 }
 
-export async function cancelBookingApi(bookingId: number, customerId?: number, remarks: string = 'Cancelled by customer'): Promise<boolean> {
+export async function cancelBookingApi(
+  bookingId: number,
+  customerId?: number,
+  remarks: string = 'Cancelled by customer',
+  bookingDomain: string = 'vehicle'
+): Promise<boolean> {
   if (!customerId) return false;
   try {
     const res = await fetch(`${API_BASE_URL}/bookings.php`, {
@@ -2314,6 +2355,7 @@ export async function cancelBookingApi(bookingId: number, customerId?: number, r
       body: JSON.stringify({
         action: 'cancel',
         id: bookingId,
+        booking_domain: bookingDomain,
         status: 'cancelled',
         customer_id: customerId,
         remarks: remarks,
@@ -3042,3 +3084,105 @@ export async function saveCustomerPushTokenApi(
 
 
 
+
+// ──────────────────────────────────────────────────────────────────────────────
+// MULTI-DOMAIN BOOKING ENGINE (Home, Transport, Stays, Food, Tours, Emergency)
+// ──────────────────────────────────────────────────────────────────────────────
+export type BookingDomainKey =
+  | 'vehicle'
+  | 'maid'
+  | 'home_service'
+  | 'transport_rental'
+  | 'lodging_stay'
+  | 'food_dining'
+  | 'tour_facility'
+  | 'emergency_sos';
+
+export interface DomainProviderOfferItem {
+  providerId: number;
+  providerName: string;
+  providerAddress: string;
+  serviceId: number;
+  subcategoryId: number;
+  serviceName: string;
+  basePrice: number;
+}
+
+export async function fetchDomainProvidersApi(subcategoryIds: number[]): Promise<DomainProviderOfferItem[]> {
+  try {
+    const res = await fetch(`${API_BASE_URL}/services.php?limit=150`);
+    if (res.ok) {
+      const json = await res.json();
+      const rows = Array.isArray(json?.data) ? json.data : [];
+      const mapped: DomainProviderOfferItem[] = [];
+      for (const s of rows) {
+        const subId = Number(s.subcategory_id || 0);
+        if (subcategoryIds.length > 0 && !subcategoryIds.includes(subId)) continue;
+        const pid = Number(s.provider_id || 0);
+        if (!pid) continue;
+        mapped.push({
+          providerId: pid,
+          providerName: s.provider_name || s.company_name || s.business_name || 'ServEasy Verified Partner',
+          providerAddress: s.provider_address || 'Available in your area',
+          serviceId: Number(s.id),
+          subcategoryId: subId,
+          serviceName: s.name || 'Service',
+          basePrice: Number(s.base_price || 100),
+        });
+      }
+      return mapped;
+    }
+  } catch (e) {
+    console.log('[Domain API] fetchDomainProvidersApi error:', e);
+  }
+  return [];
+}
+
+export async function submitDomainBookingApi(
+  domain: BookingDomainKey,
+  payload: Record<string, any>
+): Promise<{
+  success: boolean;
+  bookingId?: number;
+  bookingNumber: string;
+  message: string;
+}> {
+  const custId = Number(payload.customer_id || 8);
+  const fallbackNum = `${domain.slice(0, 2).toUpperCase()}-${Math.floor(10000 + Math.random() * 90000)}`;
+  try {
+    const res = await fetch(`${API_BASE_URL}/bookings.php`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'X-Customer-Id': String(custId),
+      },
+      body: JSON.stringify({
+        ...payload,
+        booking_domain: domain,
+        customer_id: custId,
+      }),
+    });
+    const json = await res.json().catch(() => null);
+    if (res.ok && json?.success && json?.data) {
+      invalidateBookingsCache(custId);
+      return {
+        success: true,
+        bookingId: Number(json.data.id || 0) || undefined,
+        bookingNumber: json.data.booking_number || fallbackNum,
+        message: json.message || 'Booking request dispatched!',
+      };
+    }
+    return {
+      success: false,
+      bookingNumber: fallbackNum,
+      message: json?.message || 'Could not place booking.',
+    };
+  } catch (e) {
+    return {
+      success: false,
+      bookingNumber: fallbackNum,
+      message: 'Network error connecting to booking server.',
+    };
+  }
+}

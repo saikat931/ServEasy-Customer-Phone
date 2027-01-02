@@ -260,39 +260,41 @@ export const ServiceLists = React.memo(function ServiceLists({
       </GlassCard>
 
       {/* ── Category Pills ── */}
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        style={styles.pillsScroll}
-        contentContainerStyle={styles.pillsContent}
-      >
-        {CATEGORIES.map(cat => {
-          const isActive = activeCategory === cat.key;
-          const color = CATEGORY_COLORS[cat.key] || '#0084FF';
-          return (
-            <TouchableOpacity
-              key={cat.key}
-              style={[
-                styles.categoryPill,
-                {
-                  backgroundColor: isActive ? color : activeTheme.inputBg,
-                  borderColor: isActive ? color : activeTheme.cardBorder,
-                }
-              ]}
-              onPress={() => setActiveCategory(cat.key)}
-            >
-              <MaterialCommunityIcons
-                name={cat.icon}
-                size={14}
-                color={isActive ? '#FFFFFF' : activeTheme.textSecondary}
-              />
-              <Text style={[styles.pillText, { color: isActive ? '#FFFFFF' : activeTheme.textSecondary }]}>
-                {cat.label}
-              </Text>
-            </TouchableOpacity>
-          );
-        })}
-      </ScrollView>
+      <View style={styles.pillsWrapper}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={styles.pillsScroll}
+          contentContainerStyle={styles.pillsContent}
+        >
+          {CATEGORIES.map(cat => {
+            const isActive = activeCategory === cat.key;
+            const color = CATEGORY_COLORS[cat.key] || '#0084FF';
+            return (
+              <TouchableOpacity
+                key={cat.key}
+                style={[
+                  styles.categoryPill,
+                  {
+                    backgroundColor: isActive ? color : activeTheme.inputBg,
+                    borderColor: isActive ? color : activeTheme.cardBorder,
+                  }
+                ]}
+                onPress={() => setActiveCategory(cat.key)}
+              >
+                <MaterialCommunityIcons
+                  name={cat.icon}
+                  size={14}
+                  color={isActive ? '#FFFFFF' : activeTheme.textSecondary}
+                />
+                <Text style={[styles.pillText, { color: isActive ? '#FFFFFF' : activeTheme.textSecondary }]}>
+                  {cat.label}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
+      </View>
 
       {/* ── Collapsible Advanced Filters ── */}
       <Animated.View
@@ -300,6 +302,8 @@ export const ServiceLists = React.memo(function ServiceLists({
           styles.filterPanel,
           {
             maxHeight: filterPanelHeight.interpolate({ inputRange: [0, 1], outputRange: [0, 400] }),
+            marginBottom: filterPanelHeight.interpolate({ inputRange: [0, 1], outputRange: [0, 12] }),
+            borderWidth: showFilters ? 1 : 0,
             opacity: filterOpacity,
             borderColor: activeTheme.cardBorder,
             backgroundColor: theme === 'dark' ? 'rgba(255,255,255,0.04)' : 'rgba(0,132,255,0.03)',
@@ -394,6 +398,7 @@ export const ServiceLists = React.memo(function ServiceLists({
 
       {/* ── Results List ── */}
       <FlatList
+        style={styles.resultsList}
         data={filteredServices}
         keyExtractor={item => item.id}
         key={viewMode}
@@ -644,6 +649,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingTop: 16,
     paddingBottom: 12,
+    flexShrink: 0,
   },
   headerTitle: {
     fontSize: 22,
@@ -698,6 +704,7 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     marginBottom: 12,
     borderWidth: 1,
+    flexShrink: 0,
   },
   searchRow: {
     flexDirection: 'row',
@@ -712,9 +719,15 @@ const styles = StyleSheet.create({
     height: 24,
     padding: 0,
   },
-  pillsScroll: {
-    height: 46,
+  pillsWrapper: {
+    height: 44,
     marginBottom: 12,
+    flexGrow: 0,
+    flexShrink: 0,
+  },
+  pillsScroll: {
+    flexGrow: 0,
+    flexShrink: 0,
   },
   pillsContent: {
     paddingHorizontal: 4,
@@ -737,10 +750,9 @@ const styles = StyleSheet.create({
   },
   filterPanel: {
     borderRadius: 14,
-    borderWidth: 1,
     paddingHorizontal: 14,
     overflow: 'hidden',
-    marginBottom: 10,
+    flexShrink: 0,
   },
   filterSectionLabel: {
     fontSize: 11,
@@ -777,6 +789,9 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: '#FF453A',
     fontWeight: '600',
+  },
+  resultsList: {
+    flex: 1,
   },
   listContent: {
     paddingBottom: 120,

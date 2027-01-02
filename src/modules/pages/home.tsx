@@ -2374,9 +2374,9 @@ const HomeFeed = React.memo(function HomeFeed({
     return allSubcategories.filter(s => s.filter === subcatDomainFilter);
   }, [showAllSubcategories, subcatDomainFilter, topSubcategories, allSubcategories]);
 
-  // Displayed domains list on home feed (top 6 showcase domains)
+  // Displayed domains list on home feed (all active domains)
   const displayedDomains = React.useMemo(() => {
-    return resolvedCategories.slice(0, 6);
+    return resolvedCategories;
   }, [resolvedCategories]);
 
   // Filter and sort services

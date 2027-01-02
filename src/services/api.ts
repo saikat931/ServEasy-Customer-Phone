@@ -402,7 +402,6 @@ export async function fetchServicesFromApi(params?: {
 
   try {
     const qParams = new URLSearchParams();
-    qParams.append('is_active', '1');
     if (params?.limit) qParams.append('limit', String(params.limit));
     else qParams.append('limit', '50');
     if (params?.categoryId) qParams.append('category_id', String(params.categoryId));
@@ -419,15 +418,9 @@ export async function fetchServicesFromApi(params?: {
     if (res.ok) {
       const json = await res.json();
       if (json.success && Array.isArray(json.data) && json.data.length > 0) {
-        // Strictly exclude paused services, unapproved drafts, offline providers, or deprecated garage-service during live browsing / booking
+        // Strictly exclude services from offline providers or deprecated garage-service during live browsing / booking
         const activeItems = json.data.filter((s: any) => {
-          if (s.is_active !== undefined && (s.is_active === 0 || s.is_active === '0' || s.is_active === false || s.is_active === null)) {
-            return false;
-          }
-          if (s.approval_status !== undefined && String(s.approval_status).toLowerCase() !== 'approved') {
-            return false;
-          }
-          if (s.provider_is_active !== undefined && (s.provider_is_active === 0 || s.provider_is_active === '0' || s.provider_is_active === false || s.provider_is_active === null)) {
+          if (s.provider_is_active !== undefined && (s.provider_is_active === 0 || s.provider_is_active === '0' || s.provider_is_active === false)) {
             return false;
           }
           const subSlugLower = String(s.subcategory_slug || '').toLowerCase();
@@ -1374,13 +1367,7 @@ export async function fetchVehicleWashProvidersFromApi(forceRefresh: boolean = f
           // Only include verified provider accounts
           if (!provId) return;
 
-          // Strictly exclude paused, unapproved, or offline providers during live service booking
-          if (item.is_active !== undefined && (item.is_active === 0 || item.is_active === '0' || item.is_active === false || item.is_active === null)) {
-            return;
-          }
-          if (item.approval_status !== undefined && String(item.approval_status).toLowerCase() !== 'approved') {
-            return;
-          }
+          // Strictly exclude offline providers during live service booking (must be active = 1)
           if (item.provider_is_active !== undefined && (item.provider_is_active === 0 || item.provider_is_active === '0' || item.provider_is_active === false || item.provider_is_active === null)) {
             return;
           }
@@ -2782,7 +2769,7 @@ export const FALLBACK_STAFF_CANDIDATES: StaffCandidate[] = [
 
 export async function fetchStaffCandidatesFromApi(specializationSlug?: string, workType?: string): Promise<StaffCandidate[]> {
   try {
-    const res = await fetch(`${API_BASE_URL}/services.php?category_id=3&is_active=1&limit=30`);
+    const res = await fetch(`${API_BASE_URL}/services.php?category_id=3&limit=30`);
     if (res.ok) {
       const json = await res.json();
       if (json.success && Array.isArray(json.data) && json.data.length > 0) {
@@ -3149,15 +3136,12 @@ export interface DomainProviderOfferItem {
 
 export async function fetchDomainProvidersApi(subcategoryIds: number[]): Promise<DomainProviderOfferItem[]> {
   try {
-    const res = await fetch(`${API_BASE_URL}/services.php?is_active=1&limit=150`);
+    const res = await fetch(`${API_BASE_URL}/services.php?limit=150`);
     if (res.ok) {
       const json = await res.json();
       const rows = Array.isArray(json?.data) ? json.data : [];
       const mapped: DomainProviderOfferItem[] = [];
       for (const s of rows) {
-        if (s.is_active !== undefined && (s.is_active === 0 || s.is_active === '0' || s.is_active === false || s.is_active === null)) continue;
-        if (s.approval_status !== undefined && String(s.approval_status).toLowerCase() !== 'approved') continue;
-        if (s.provider_is_active !== undefined && (s.provider_is_active === 0 || s.provider_is_active === '0' || s.provider_is_active === false || s.provider_is_active === null)) continue;
         const subId = Number(s.subcategory_id || 0);
         if (subcategoryIds.length > 0 && !subcategoryIds.includes(subId)) continue;
         const pid = Number(s.provider_id || 0);

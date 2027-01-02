@@ -2146,11 +2146,20 @@ export interface RazorpayOrderResponse {
   key_id?: string;
   transaction_ref?: string;
   booking_id?: number;
+  booking_domain?: string;
+  order_group_id?: number;
+  order_number?: string;
   booking_number?: string;
+  total_amount?: number;
   message?: string;
 }
 
-export async function createRazorpayOrderApi(bookingId: number, amount: number, customerId: number = 8): Promise<RazorpayOrderResponse> {
+export async function createRazorpayOrderApi(
+  bookingId: number,
+  amount: number,
+  customerId: number = 8,
+  opts?: { bookingDomain?: string; orderGroupId?: number }
+): Promise<RazorpayOrderResponse> {
   try {
     const res = await fetch(`${API_BASE_URL}/create-payment-order.php`, {
       method: 'POST',
@@ -2161,6 +2170,8 @@ export async function createRazorpayOrderApi(bookingId: number, amount: number, 
       },
       body: JSON.stringify({
         booking_id: bookingId,
+        booking_domain: opts?.bookingDomain || 'vehicle',
+        order_group_id: opts?.orderGroupId || undefined,
         amount: amount,
         customer_id: customerId,
       }),
@@ -2185,7 +2196,14 @@ export async function createRazorpayOrderApi(bookingId: number, amount: number, 
   return { success: false, message: 'Could not create payment order' };
 }
 
-export async function verifyRazorpayPaymentApi(bookingId: number, orderId: string, paymentId: string, signature: string = 'mock_sig_dev', customerId: number = 8): Promise<{ success: boolean; message: string; receipt?: string }> {
+export async function verifyRazorpayPaymentApi(
+  bookingId: number,
+  orderId: string,
+  paymentId: string,
+  signature: string = 'mock_sig_dev',
+  customerId: number = 8,
+  opts?: { bookingDomain?: string; orderGroupId?: number }
+): Promise<{ success: boolean; message: string; receipt?: string }> {
   try {
     const res = await fetch(`${API_BASE_URL}/verify-payment.php`, {
       method: 'POST',
@@ -2196,6 +2214,8 @@ export async function verifyRazorpayPaymentApi(bookingId: number, orderId: strin
       },
       body: JSON.stringify({
         booking_id: bookingId,
+        booking_domain: opts?.bookingDomain || 'vehicle',
+        order_group_id: opts?.orderGroupId || undefined,
         razorpay_order_id: orderId,
         razorpay_payment_id: paymentId,
         razorpay_signature: signature,
@@ -2270,6 +2290,12 @@ export async function fetchCustomerBookingsApi(customerId?: number, forceRefresh
           return {
             id: String(item.id),
             bookingDomain: item.booking_domain || 'vehicle',
+            orderGroupId: item.order_group_id ? Number(item.order_group_id) : undefined,
+            orderGroupNumber: item.order_group_number || undefined,
+            groupPaymentMode: item.group_payment_mode || undefined,
+            groupPaymentStatus: item.group_payment_status || undefined,
+            groupTotalAmount: item.group_total_amount !== undefined && item.group_total_amount !== null ? Number(item.group_total_amount) : undefined,
+            groupStatus: item.group_status || undefined,
             reference: item.booking_number || `SE-${item.id}`,
             serviceName: item.service_name || 'Service Booking',
             packageName: item.package_name || (item.vehicle_type ? `${item.vehicle_type} Wash` : 'Standard Package'),
@@ -3138,12 +3164,59 @@ export async function fetchDomainProvidersApi(subcategoryIds: number[]): Promise
   return [];
 }
 
+export interface TradeDispatchPreview {
+  per_trade: Array<{
+    trade: string;
+    qty: number;
+    providers: Array<{
+      provider_id: number;
+      service_id: number;
+      provider_name: string;
+      provider_address: string;
+      unit_price: number;
+      supported_trades: string[];
+    }>;
+  }>;
+  combo_providers: Array<{
+    provider_id: number;
+    service_id: number;
+    provider_name: string;
+    provider_address: string;
+    trade_prices: Record<string, number>;
+  }>;
+  requires_split: boolean;
+}
+
+export async function fetchTradeProvidersPreviewApi(
+  subcategoryId: number,
+  tradeItems: Array<{ trade: string; qty: number }>
+): Promise<TradeDispatchPreview | null> {
+  try {
+    const q = encodeURIComponent(JSON.stringify(tradeItems));
+    const res = await fetch(`${API_BASE_URL}/bookings.php?action=match_trade_providers&subcategory_id=${subcategoryId}&trade_items=${q}`, {
+      headers: { Accept: 'application/json' },
+    });
+    if (res.ok) {
+      const json = await res.json();
+      if (json?.success && json?.data) {
+        return json.data as TradeDispatchPreview;
+      }
+    }
+  } catch (e) {
+    console.log('[Domain API] fetchTradeProvidersPreviewApi error:', e);
+  }
+  return null;
+}
+
 export async function submitDomainBookingApi(
   domain: BookingDomainKey,
   payload: Record<string, any>
 ): Promise<{
   success: boolean;
   bookingId?: number;
+  orderGroupId?: number;
+  orderNumber?: string;
+  childBookings?: any[];
   bookingNumber: string;
   message: string;
 }> {
@@ -3169,7 +3242,10 @@ export async function submitDomainBookingApi(
       return {
         success: true,
         bookingId: Number(json.data.id || 0) || undefined,
-        bookingNumber: json.data.booking_number || fallbackNum,
+        orderGroupId: json.data.order_group_id ? Number(json.data.order_group_id) : undefined,
+        orderNumber: json.data.order_number || undefined,
+        childBookings: Array.isArray(json.data.child_bookings) ? json.data.child_bookings : undefined,
+        bookingNumber: json.data.booking_number || json.data.order_number || fallbackNum,
         message: json.message || 'Booking request dispatched!',
       };
     }

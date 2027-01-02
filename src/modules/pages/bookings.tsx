@@ -35,6 +35,12 @@ export interface BookingExtra {
 export interface BookingItem {
   id: string;
   bookingDomain?: string;
+  orderGroupId?: number;
+  orderGroupNumber?: string;
+  groupPaymentMode?: 'online_consolidated' | 'cod_per_job' | string;
+  groupPaymentStatus?: string;
+  groupTotalAmount?: number;
+  groupStatus?: string;
   reference: string;
   serviceName: string;
   packageName: string;
@@ -550,15 +556,29 @@ export const Bookings = React.memo(function Bookings({
     setIsProcessingPayment(true);
     try {
       const bookingId = parseInt(payModalBooking.id, 10);
-      const amount = payModalBooking.price;
-      const orderRes = await createRazorpayOrderApi(bookingId, amount, customerId || 8);
+      const isConsolidatedGroup =
+        !!payModalBooking.orderGroupId &&
+        payModalBooking.groupPaymentMode === 'online_consolidated';
+      const amount = isConsolidatedGroup && payModalBooking.groupTotalAmount
+        ? payModalBooking.groupTotalAmount
+        : payModalBooking.price;
+      const payOpts = {
+        bookingDomain: payModalBooking.bookingDomain || 'vehicle',
+        orderGroupId: isConsolidatedGroup ? payModalBooking.orderGroupId : undefined,
+      };
+      const orderRes = await createRazorpayOrderApi(bookingId, amount, customerId || 8, payOpts);
       if (!orderRes.success || !orderRes.order_id) {
         Alert.alert('Payment Error', orderRes.message || 'Could not initiate online payment order.');
         return;
       }
-      const verifyRes = await verifyRazorpayPaymentApi(bookingId, orderRes.order_id, 'pay_mock_' + Date.now(), 'mock_sig_dev', customerId || 8);
+      const verifyRes = await verifyRazorpayPaymentApi(bookingId, orderRes.order_id, 'pay_mock_' + Date.now(), 'mock_sig_dev', customerId || 8, payOpts);
       if (verifyRes.success) {
-        Alert.alert('Payment Successful! 🎉', `Online payment for booking #${payModalBooking.reference} was completed successfully.`);
+        Alert.alert(
+          'Payment Successful! 🎉',
+          isConsolidatedGroup
+            ? `Consolidated payment for Order #${payModalBooking.orderGroupNumber || payModalBooking.reference} was completed and split across providers.`
+            : `Online payment for booking #${payModalBooking.reference} was completed successfully.`
+        );
         setPayModalBooking(null);
         if (onRefresh) {
           onRefresh();
@@ -770,6 +790,15 @@ export const Bookings = React.memo(function Bookings({
                   </Text>
                 </View>
 
+                {booking.orderGroupNumber ? (
+                  <View style={styles.compactMetaRow}>
+                    <MaterialCommunityIcons name="layers-triple-outline" size={14} color="#8B5CF6" style={{ marginRight: 6 }} />
+                    <Text style={[styles.compactMetaText, { color: '#A78BFA', fontWeight: '700' }]} numberOfLines={1}>
+                      Order Group #{booking.orderGroupNumber} • {booking.groupPaymentMode === 'online_consolidated' ? '1 Consolidated Payment' : 'COD Per Visit'}
+                    </Text>
+                  </View>
+                ) : null}
+
                 {/* 3. ASSIGNED PROVIDER (IF PRESENT) */}
                 {booking.providerName ? (
                   <View style={styles.compactMetaRow}>
@@ -914,19 +943,36 @@ export const Bookings = React.memo(function Bookings({
                     </View>
                   ) : isCompleted ? (
                     <View style={{ flexDirection: 'row', gap: 6, flex: 1.6 }}>
-                      {booking.paymentStatus !== 'PAID' ? (
-                        <TouchableOpacity
-                          style={[
-                            styles.rateButton,
-                            { borderColor: '#10B981', backgroundColor: 'rgba(16, 185, 129, 0.15)', flex: 1 },
-                          ]}
-                          onPress={() => handleOpenPayModal(booking)}
-                          activeOpacity={0.7}
-                        >
-                          <MaterialCommunityIcons name="credit-card-outline" size={13} color="#10B981" style={{ marginRight: 3 }} />
-                          <Text style={[styles.rateButtonText, { color: '#10B981', fontWeight: '700' }]}>PAY ONLINE</Text>
-                        </TouchableOpacity>
-                      ) : null}
+                      {booking.paymentStatus !== 'PAID' ? (() => {
+                        const isConsolidated = !!booking.orderGroupId && booking.groupPaymentMode === 'online_consolidated';
+                        const groupSiblings = isConsolidated
+                          ? bookings.filter(b => b.orderGroupId === booking.orderGroupId && !['cancelled', 'rejected'].includes((b.status || '').toLowerCase()))
+                          : [];
+                        const hasPendingSiblings = isConsolidated && groupSiblings.some(b => (b.status || '').toLowerCase() !== 'completed');
+                        if (hasPendingSiblings) {
+                          return (
+                            <View style={[styles.rateButton, { borderColor: '#8B5CF6', backgroundColor: 'rgba(139, 92, 246, 0.12)', flex: 1 }]}>
+                              <MaterialCommunityIcons name="clock-outline" size={13} color="#A78BFA" style={{ marginRight: 4 }} />
+                              <Text style={[styles.rateButtonText, { color: '#A78BFA', fontSize: 10 }]}>AWAITING GROUP FINISH</Text>
+                            </View>
+                          );
+                        }
+                        return (
+                          <TouchableOpacity
+                            style={[
+                              styles.rateButton,
+                              { borderColor: '#10B981', backgroundColor: 'rgba(16, 185, 129, 0.15)', flex: 1 },
+                            ]}
+                            onPress={() => handleOpenPayModal(booking)}
+                            activeOpacity={0.7}
+                          >
+                            <MaterialCommunityIcons name="credit-card-outline" size={13} color="#10B981" style={{ marginRight: 3 }} />
+                            <Text style={[styles.rateButtonText, { color: '#10B981', fontWeight: '700' }]}>
+                              {isConsolidated && booking.groupTotalAmount ? `PAY ALL ₹${booking.groupTotalAmount}` : 'PAY ONLINE'}
+                            </Text>
+                          </TouchableOpacity>
+                        );
+                      })() : null}
 
                       {!booking.rating ? (
                         <TouchableOpacity

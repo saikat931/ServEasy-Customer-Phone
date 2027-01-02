@@ -14,8 +14,10 @@ import { KeyboardView } from '../../../../components/KeyboardView';
 import {
   BookingDomainKey,
   DomainProviderOfferItem,
+  TradeDispatchPreview,
   SavedAddress,
   fetchDomainProvidersApi,
+  fetchTradeProvidersPreviewApi,
   fetchSavedAddressesFromApi,
   fetchPlatformFeeSettingApi,
   submitDomainBookingApi,
@@ -228,6 +230,12 @@ export const DomainBookingWizard: React.FC<DomainWizardProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [bookingDbId, setBookingDbId] = useState<number | null>(null);
   const [bookingRef, setBookingRef] = useState('');
+  const [tradePreview, setTradePreview] = useState<TradeDispatchPreview | null>(null);
+  const [loadingTrades, setLoadingTrades] = useState(false);
+  const [dispatchPreference, setDispatchPreference] = useState<'auto' | 'combo'>('auto');
+  const [comboProviderId, setComboProviderId] = useState<number | null>(null);
+  const [groupPaymentMode, setGroupPaymentMode] = useState<'online_consolidated' | 'cod_per_job'>('online_consolidated');
+  const [childSummaryList, setChildSummaryList] = useState<any[]>([]);
   const [radarStatus, setRadarStatus] = useState<'searching' | 'accepted' | 'rejected' | 'cancelled'>('searching');
   const [winnerName, setWinnerName] = useState<string | null>(null);
   const [winnerAmount, setWinnerAmount] = useState<number | null>(null);
@@ -264,6 +272,38 @@ export const DomainBookingWizard: React.FC<DomainWizardProps> = ({
 
   const isBroadcastMode = effectiveAllowBroadcast && selectionMode === 'all' && matchingProviders.length > 0;
 
+  const tradeItemsList: Array<{ trade: string; qty: number; note?: string }> = useMemo(() => {
+    if (Array.isArray(details.trade_items) && details.trade_items.length > 0) {
+      return details.trade_items;
+    }
+    if (selectedOption.id === 9) {
+      return [{ trade: 'Plumbing', qty: Math.max(1, Number(details.unit_count || 1)) }];
+    }
+    return [];
+  }, [selectedOption.id, details.trade_items, details.unit_count]);
+
+  const isMultiTradeSplit = tradeItemsList.length >= 2;
+  const activeTradeKey = tradeItemsList.map(t => `${t.trade}:${t.qty}`).join('|');
+
+  useEffect(() => {
+    if (selectedOption.id !== 9 || tradeItemsList.length === 0) {
+      setTradePreview(null);
+      return;
+    }
+    let alive = true;
+    setLoadingTrades(true);
+    fetchTradeProvidersPreviewApi(selectedOption.id, tradeItemsList)
+      .then((res) => {
+        if (!alive) return;
+        setTradePreview(res);
+        if (res && res.combo_providers.length > 0 && comboProviderId === null) {
+          setComboProviderId(res.combo_providers[0].provider_id);
+        }
+      })
+      .finally(() => { if (alive) setLoadingTrades(false); });
+    return () => { alive = false; };
+  }, [selectedOption.id, activeTradeKey]);
+
   const multInfo = useMemo(() => {
     const raw = getPriceMultiplier ? getPriceMultiplier(selectedOption, details) : { count: 1, unitLabel: 'unit' };
     return {
@@ -272,11 +312,42 @@ export const DomainBookingWizard: React.FC<DomainWizardProps> = ({
     };
   }, [selectedOption, details, getPriceMultiplier]);
 
-  const unitPrice = isBroadcastMode
-    ? (matchingProviders.length > 0 ? Math.min(...matchingProviders.map(p => p.basePrice)) : selectedOption.defaultPrice)
-    : (selectedProvider?.basePrice || selectedOption.defaultPrice);
+  const singleTradeProviders = useMemo(() => {
+    if (tradeItemsList.length === 1 && tradePreview && tradePreview.per_trade.length > 0) {
+      return tradePreview.per_trade[0].providers;
+    }
+    return null;
+  }, [tradeItemsList.length, tradePreview]);
 
-  const basePrice = +(unitPrice * multInfo.count).toFixed(2);
+  const tradeSubtotalCalc = useMemo(() => {
+    if (isMultiTradeSplit && tradePreview && tradePreview.per_trade.length > 0) {
+      if (dispatchPreference === 'combo' && tradePreview.combo_providers.length > 0) {
+        const cp = tradePreview.combo_providers.find(c => c.provider_id === comboProviderId) || tradePreview.combo_providers[0];
+        const sum = tradeItemsList.reduce((acc, ti) => acc + (Number(cp.trade_prices[ti.trade] || selectedOption.defaultPrice) * ti.qty), 0);
+        return +sum.toFixed(2);
+      }
+      const sum = tradePreview.per_trade.reduce((acc, pt) => {
+        const minRate = pt.providers.length > 0 ? Math.min(...pt.providers.map(p => Number(p.unit_price || selectedOption.defaultPrice))) : selectedOption.defaultPrice;
+        return acc + (minRate * pt.qty);
+      }, 0);
+      return +sum.toFixed(2);
+    }
+    if (singleTradeProviders && singleTradeProviders.length > 0) {
+      const rate = isBroadcastMode
+        ? Math.min(...singleTradeProviders.map(p => p.unit_price))
+        : (singleTradeProviders.find(p => p.provider_id === selectedProvider?.providerId)?.unit_price ?? singleTradeProviders[0].unit_price);
+      return +(rate * multInfo.count).toFixed(2);
+    }
+    return null;
+  }, [isMultiTradeSplit, tradePreview, dispatchPreference, comboProviderId, tradeItemsList, singleTradeProviders, isBroadcastMode, selectedProvider, multInfo.count, selectedOption.defaultPrice]);
+
+  const unitPrice = singleTradeProviders && singleTradeProviders.length > 0
+    ? (isBroadcastMode ? Math.min(...singleTradeProviders.map(p => p.unit_price)) : (singleTradeProviders.find(p => p.provider_id === selectedProvider?.providerId)?.unit_price ?? singleTradeProviders[0].unit_price))
+    : (isBroadcastMode
+        ? (matchingProviders.length > 0 ? Math.min(...matchingProviders.map(p => p.basePrice)) : selectedOption.defaultPrice)
+        : (selectedProvider?.basePrice || selectedOption.defaultPrice));
+
+  const basePrice = tradeSubtotalCalc !== null ? tradeSubtotalCalc : +(unitPrice * multInfo.count).toFixed(2);
 
   const platformFee = feeSetting.is_active
     ? (feeSetting.type === 'percentage' ? Math.round(basePrice * feeSetting.amount) / 100 : feeSetting.amount)
@@ -343,28 +414,40 @@ export const DomainBookingWizard: React.FC<DomainWizardProps> = ({
         onRequireLogin();
         return;
       }
+      if (isMultiTradeSplit && tradePreview) {
+        const missing = tradePreview.per_trade.find(pt => pt.providers.length === 0);
+        if (missing) {
+          Alert.alert('No Provider Available', `No active provider found covering ${missing.trade} right now.`);
+          return;
+        }
+      }
       setSubmitting(true);
-      const offers = isBroadcastMode
-        ? matchingProviders.map(p => {
-            const pSub = +(p.basePrice * multInfo.count).toFixed(2);
-            const pFee = feeSetting.is_active
-              ? (feeSetting.type === 'percentage' ? Math.round(pSub * feeSetting.amount) / 100 : feeSetting.amount)
-              : 0;
-            return {
-              provider_id: p.providerId,
-              service_id: p.serviceId,
-              quoted_amount: +(pSub + pFee).toFixed(2),
-            };
-          })
-        : undefined;
+      const offers = isMultiTradeSplit
+        ? undefined
+        : (isBroadcastMode
+            ? matchingProviders.map(p => {
+                const pSub = +(p.basePrice * multInfo.count).toFixed(2);
+                const pFee = feeSetting.is_active
+                  ? (feeSetting.type === 'percentage' ? Math.round(pSub * feeSetting.amount) / 100 : feeSetting.amount)
+                  : 0;
+                return {
+                  provider_id: p.providerId,
+                  service_id: p.serviceId,
+                  quoted_amount: +(pSub + pFee).toFixed(2),
+                };
+              })
+            : undefined);
 
       const res = await submitDomainBookingApi(bookingDomain, {
         customer_id: currentUser?.id || 8,
         subcategory_id: selectedOption.id,
         service_id: isBroadcastMode ? matchingProviders[0]?.serviceId : selectedProvider?.serviceId,
         service_type: selectedOption.slug.replace(/-/g, '_'),
-        provider_id: isBroadcastMode ? null : selectedProvider?.providerId,
-        broadcast_all: isBroadcastMode ? 1 : 0,
+        provider_id: isMultiTradeSplit ? (dispatchPreference === 'combo' ? comboProviderId : null) : (isBroadcastMode ? null : selectedProvider?.providerId),
+        broadcast_all: isMultiTradeSplit ? (dispatchPreference === 'combo' && comboProviderId ? 0 : 1) : (isBroadcastMode ? 1 : 0),
+        dispatch_preference: isMultiTradeSplit ? dispatchPreference : 'auto',
+        payment_mode: isMultiTradeSplit ? groupPaymentMode : 'cod_per_job',
+        trade_items: tradeItemsList.length > 0 ? tradeItemsList : undefined,
         booking_quantity: multInfo.count,
         candidate_offers: offers,
         schedule_date: scheduleDate,
@@ -381,9 +464,10 @@ export const DomainBookingWizard: React.FC<DomainWizardProps> = ({
       setSubmitting(false);
       if (res.success && res.bookingId) {
         setBookingDbId(res.bookingId);
-        setBookingRef(res.bookingNumber);
+        setBookingRef(res.orderNumber || res.bookingNumber);
+        setChildSummaryList(res.childBookings || []);
         setStep(6);
-        onBookingComplete?.(res.bookingNumber);
+        onBookingComplete?.(res.orderNumber || res.bookingNumber);
       } else {
         Alert.alert('Booking Error', res.message || 'Failed to dispatch booking.');
       }
@@ -526,11 +610,78 @@ export const DomainBookingWizard: React.FC<DomainWizardProps> = ({
 
         {step === 4 && (
           <View>
-            <Text style={[styles.stepTitle, { color: activeTheme.textPrimary }]}>Select Service Provider</Text>
-            <Text style={[styles.stepSub, { color: activeTheme.textSecondary }]}>
-              {effectiveAllowBroadcast ? 'Default sends request to all active providers — first to accept wins!' : 'Choose a specific verified listing/provider.'}
+            <Text style={[styles.stepTitle, { color: activeTheme.textPrimary }]}>
+              {isMultiTradeSplit ? 'Trade Specialist Matching' : 'Select Service Provider'}
             </Text>
-            {loadingProviders ? (
+            <Text style={[styles.stepSub, { color: activeTheme.textSecondary }]}>
+              {isMultiTradeSplit
+                ? 'Specialists are matched strictly by trade skill. Different trades auto-split into separate specialist requests under 1 checkout.'
+                : (effectiveAllowBroadcast ? 'Default sends request to all active providers — first to accept wins!' : 'Choose a specific verified listing/provider.')}
+            </Text>
+
+            {isMultiTradeSplit ? (
+              loadingTrades ? (
+                <ActivityIndicator size="large" color={accentColor} style={{ marginTop: 30 }} />
+              ) : (
+                <View>
+                  <TouchableOpacity
+                    onPress={() => setDispatchPreference('auto')}
+                    style={[styles.card, { borderColor: dispatchPreference === 'auto' ? '#30D158' : activeTheme.cardBorder, backgroundColor: dispatchPreference === 'auto' ? 'rgba(48,209,88,0.14)' : activeTheme.cardBg, borderWidth: dispatchPreference === 'auto' ? 2 : 1 }]}
+                  >
+                    <View style={[styles.iconBox, { backgroundColor: '#30D158' }]}>
+                      <MaterialCommunityIcons name="account-multiple-check-outline" size={22} color="#000" />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={[styles.cardTitle, { color: activeTheme.textPrimary }]}>Auto-Split Per Trade (Recommended)</Text>
+                      <Text style={{ fontSize: 12, color: activeTheme.textSecondary, marginTop: 3 }}>
+                        Dispatches each trade independently to matched specialists — Plumber sees Plumbing, Electrician sees Electrical.
+                      </Text>
+                    </View>
+                    <MaterialCommunityIcons name={dispatchPreference === 'auto' ? 'radiobox-marked' : 'radiobox-blank'} size={20} color={dispatchPreference === 'auto' ? '#30D158' : activeTheme.textSecondary} />
+                  </TouchableOpacity>
+
+                  {tradePreview?.per_trade.map((pt) => {
+                    const minRate = pt.providers.length > 0 ? Math.min(...pt.providers.map(p => p.unit_price)) : selectedOption.defaultPrice;
+                    return (
+                      <View key={pt.trade} style={[styles.summaryBox, { marginBottom: 10, backgroundColor: activeTheme.cardBg, borderColor: activeTheme.cardBorder }]}>
+                        <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 4 }}>
+                          <Text style={{ color: activeTheme.textPrimary, fontWeight: '800' }}>{pt.trade} • {pt.qty} work(s)</Text>
+                          <Text style={{ color: '#30D158', fontWeight: '800' }}>Est. ₹{(minRate * pt.qty).toFixed(0)}</Text>
+                        </View>
+                        <Text style={{ fontSize: 12, color: pt.providers.length > 0 ? activeTheme.textSecondary : '#FF453A' }}>
+                          {pt.providers.length > 0
+                            ? `Broadcasting to ${pt.providers.length} matched ${pt.trade} specialist(s)`
+                            : `No active ${pt.trade} provider online right now`}
+                        </Text>
+                      </View>
+                    );
+                  })}
+
+                  {tradePreview && tradePreview.combo_providers.length > 0 ? (
+                    <View style={{ marginTop: 8 }}>
+                      <Text style={[styles.label, { color: activeTheme.textPrimary }]}>Or Choose 1 Multi-Trade Combo Provider</Text>
+                      {tradePreview.combo_providers.map((cp) => {
+                        const sel = dispatchPreference === 'combo' && comboProviderId === cp.provider_id;
+                        const comboSum = tradeItemsList.reduce((acc, ti) => acc + (Number(cp.trade_prices[ti.trade] || selectedOption.defaultPrice) * ti.qty), 0);
+                        return (
+                          <TouchableOpacity
+                            key={cp.provider_id}
+                            onPress={() => { setDispatchPreference('combo'); setComboProviderId(cp.provider_id); }}
+                            style={[styles.card, { borderColor: sel ? accentColor : activeTheme.cardBorder, backgroundColor: sel ? `${accentColor}18` : activeTheme.cardBg }]}
+                          >
+                            <View style={{ flex: 1 }}>
+                              <Text style={[styles.cardTitle, { color: activeTheme.textPrimary }]}>{cp.provider_name} (All Selected Trades)</Text>
+                              <Text style={{ fontSize: 12, color: activeTheme.textSecondary }}>{cp.provider_address}</Text>
+                            </View>
+                            <Text style={{ color: '#30D158', fontWeight: '800', fontSize: 15 }}>₹{comboSum.toFixed(0)}</Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </View>
+                  ) : null}
+                </View>
+              )
+            ) : loadingProviders ? (
               <ActivityIndicator size="large" color={accentColor} style={{ marginTop: 30 }} />
             ) : matchingProviders.length === 0 ? (
               <Text style={{ color: activeTheme.textSecondary, marginTop: 20 }}>No active approved providers found in this subcategory yet.</Text>
@@ -547,19 +698,22 @@ export const DomainBookingWizard: React.FC<DomainWizardProps> = ({
                     <View style={{ flex: 1 }}>
                       <Text style={[styles.cardTitle, { color: activeTheme.textPrimary }]}>All Available Providers (Fastest • Default)</Text>
                       <Text style={{ fontSize: 12, color: activeTheme.textSecondary, marginTop: 3 }}>
-                        Sends to all {matchingProviders.length} provider(s) at once — whoever accepts first confirms immediately.
+                        Sends to all {(singleTradeProviders || matchingProviders).length} matched provider(s) at once — whoever accepts first confirms immediately.
                       </Text>
                     </View>
                     <MaterialCommunityIcons name={isBroadcastMode ? 'radiobox-marked' : 'radiobox-blank'} size={20} color={isBroadcastMode ? '#30D158' : activeTheme.textSecondary} />
                   </TouchableOpacity>
                 )}
 
-                {matchingProviders.map(p => {
+                {(singleTradeProviders
+                  ? singleTradeProviders.map(sp => ({ providerId: sp.provider_id, serviceId: sp.service_id, providerName: sp.provider_name, providerAddress: sp.provider_address, basePrice: sp.unit_price }))
+                  : matchingProviders
+                ).map(p => {
                   const sel = !isBroadcastMode && selectedProvider?.providerId === p.providerId;
                   return (
                     <TouchableOpacity
                       key={`${p.providerId}-${p.serviceId}`}
-                      onPress={() => { setSelectionMode('individual'); setSelectedProvider(p); }}
+                      onPress={() => { setSelectionMode('individual'); setSelectedProvider(p as any); }}
                       style={[styles.card, { borderColor: sel ? accentColor : activeTheme.cardBorder, backgroundColor: sel ? `${accentColor}18` : activeTheme.cardBg }]}
                     >
                       <View style={{ flex: 1 }}>
@@ -611,6 +765,35 @@ export const DomainBookingWizard: React.FC<DomainWizardProps> = ({
                 <Text style={{ color: '#30D158', fontWeight: '900', fontSize: 18 }}>₹{totalAmount.toFixed(2)}</Text>
               </View>
             </View>
+            {isMultiTradeSplit && (
+              <View style={{ marginTop: 12 }}>
+                <Text style={[styles.label, { color: activeTheme.textPrimary }]}>Payment Schedule for Split Specialists</Text>
+                <TouchableOpacity
+                  onPress={() => setGroupPaymentMode('online_consolidated')}
+                  style={[styles.card, { padding: 12, borderColor: groupPaymentMode === 'online_consolidated' ? '#30D158' : activeTheme.cardBorder, backgroundColor: groupPaymentMode === 'online_consolidated' ? 'rgba(48,209,88,0.12)' : activeTheme.cardBg }]}
+                >
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ color: activeTheme.textPrimary, fontWeight: '700', fontSize: 13 }}>1 Consolidated Online Payment (Recommended)</Text>
+                    <Text style={{ color: activeTheme.textSecondary, fontSize: 11, marginTop: 2 }}>
+                      Unlocks once all specialists complete their jobs — pay ₹{totalAmount.toFixed(0)} once and ServEasy splits payouts automatically.
+                    </Text>
+                  </View>
+                  <MaterialCommunityIcons name={groupPaymentMode === 'online_consolidated' ? 'radiobox-marked' : 'radiobox-blank'} size={18} color={groupPaymentMode === 'online_consolidated' ? '#30D158' : activeTheme.textSecondary} />
+                </TouchableOpacity>
+                <TouchableOpacity
+                  onPress={() => setGroupPaymentMode('cod_per_job')}
+                  style={[styles.card, { padding: 12, borderColor: groupPaymentMode === 'cod_per_job' ? accentColor : activeTheme.cardBorder, backgroundColor: groupPaymentMode === 'cod_per_job' ? `${accentColor}16` : activeTheme.cardBg }]}
+                >
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ color: activeTheme.textPrimary, fontWeight: '700', fontSize: 13 }}>Cash on Completion per Specialist</Text>
+                    <Text style={{ color: activeTheme.textSecondary, fontSize: 11, marginTop: 2 }}>
+                      Pay each visiting specialist their exact trade amount after they finish.
+                    </Text>
+                  </View>
+                  <MaterialCommunityIcons name={groupPaymentMode === 'cod_per_job' ? 'radiobox-marked' : 'radiobox-blank'} size={18} color={groupPaymentMode === 'cod_per_job' ? accentColor : activeTheme.textSecondary} />
+                </TouchableOpacity>
+              </View>
+            )}
             <Text style={[styles.label, { color: activeTheme.textPrimary, marginTop: 12 }]}>Notes (Optional)</Text>
             <TextInput value={notes} onChangeText={setNotes} placeholder="Special instructions..." placeholderTextColor={activeTheme.textSecondary} style={[styles.input, { color: activeTheme.textPrimary, backgroundColor: activeTheme.cardBg, borderColor: activeTheme.cardBorder }]} />
           </View>
@@ -636,6 +819,17 @@ export const DomainBookingWizard: React.FC<DomainWizardProps> = ({
                 : 'This request was closed.'}
             </Text>
             {bookingRef ? <Text style={{ color: accentColor, fontWeight: '800', marginTop: 12 }}>Ref: {bookingRef}</Text> : null}
+            {childSummaryList.length > 0 && (
+              <View style={[styles.summaryBox, { width: '100%', marginTop: 14, backgroundColor: activeTheme.cardBg, borderColor: activeTheme.cardBorder }]}>
+                <Text style={{ color: activeTheme.textPrimary, fontWeight: '700', fontSize: 12, marginBottom: 6 }}>Linked Specialist Tickets:</Text>
+                {childSummaryList.map((ch: any) => (
+                  <View key={ch.id} style={styles.sumRow}>
+                    <Text style={{ color: activeTheme.textSecondary, fontSize: 12 }}>{ch.trade_label} ({ch.booking_number})</Text>
+                    <Text style={{ color: '#30D158', fontWeight: '700', fontSize: 12 }}>₹{Number(ch.total_amount || 0).toFixed(2)}</Text>
+                  </View>
+                ))}
+              </View>
+            )}
             {radarStatus === 'searching' && bookingDbId ? (
               <TouchableOpacity
                 onPress={async () => { await cancelBookingApi(bookingDbId, currentUser?.id || 8, 'Cancelled by customer', bookingDomain); setRadarStatus('cancelled'); }}

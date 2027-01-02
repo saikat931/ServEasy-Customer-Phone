@@ -28,10 +28,17 @@ export const HomeLivingServices: React.FC<any> = (props) => {
       defaultBroadcast={true}
       getPriceMultiplier={(opt, d) => {
         const sid = opt.id;
+        if (sid === 9) {
+          const items = Array.isArray(d.trade_items) && d.trade_items.length > 0
+            ? d.trade_items
+            : [{ trade: d.trade_category || 'Plumbing', qty: Math.max(1, Number(d.unit_count || 1)) }];
+          const sumQty = items.reduce((s: number, it: any) => s + Math.max(1, Number(it.qty || 1)), 0);
+          return { count: Math.max(1, sumQty), unitLabel: 'work' };
+        }
         if (sid === 11) return { count: Math.max(1, Number(d.kitchen_count || d.unit_count || 1)), unitLabel: 'kitchen' };
         if (sid === 10) return { count: Math.max(1, Number(d.bathroom_count || 1)), unitLabel: 'bathroom' };
         if ([4, 12, 13].includes(sid)) return { count: Math.max(1, Number(d.room_count || 1)), unitLabel: 'room' };
-        if ([9, 14, 15, 16].includes(sid)) return { count: Math.max(1, Number(d.unit_count || 1)), unitLabel: sid === 9 ? 'task' : 'unit' };
+        if ([14, 15, 16].includes(sid)) return { count: Math.max(1, Number(d.unit_count || 1)), unitLabel: 'unit' };
         if (sid === 17) return { count: Math.max(1, Number(d.weight_kg || 1)), unitLabel: 'kg' };
         if (sid === 18) return { count: Math.max(1, Number(d.garment_count || 1)), unitLabel: 'garment' };
         return { count: 1, unitLabel: 'unit' };
@@ -75,7 +82,84 @@ export const HomeLivingServices: React.FC<any> = (props) => {
         }
 
         if (isAppliance) {
-          const unitLabel = sid === 14 ? 'AC Units Count' : sid === 15 ? 'Fridges Count' : sid === 16 ? 'Washers Count' : 'Work Points / Tasks Count';
+          if (sid === 9) {
+            const activeItems: Array<{ trade: string; qty: number; note?: string }> =
+              Array.isArray(details.trade_items) && details.trade_items.length > 0
+                ? details.trade_items
+                : [{ trade: 'Plumbing', qty: 1, note: '' }];
+            const syncTrades = (nextList: Array<{ trade: string; qty: number; note?: string }>) => {
+              const totalWorks = nextList.reduce((acc, it) => acc + Math.max(1, it.qty), 0);
+              setField('trade_items', nextList);
+              setField('trade_category', nextList.map(i => i.trade).join(', '));
+              setField('appliance_type', nextList.map(i => i.trade).join(', '));
+              setField('unit_count', Math.max(1, totalWorks));
+            };
+            const toggleTrade = (tradeName: string) => {
+              const exists = activeItems.some(i => i.trade === tradeName);
+              if (exists) {
+                if (activeItems.length <= 1) return; // Keep at least 1 selected trade
+                syncTrades(activeItems.filter(i => i.trade !== tradeName));
+              } else {
+                syncTrades([...activeItems, { trade: tradeName, qty: 1, note: '' }]);
+              }
+            };
+            return (
+              <View>
+                <Text style={[st.lbl, { color: activeTheme.textPrimary }]}>Select Needed Trades (Pick 1 or More)</Text>
+                <View style={st.row}>
+                  {['Plumbing', 'Electrical', 'Carpentry', 'Wall Fix', 'General'].map(tc => {
+                    const isOn = activeItems.some(i => i.trade === tc);
+                    return (
+                      <TouchableOpacity
+                        key={tc}
+                        onPress={() => toggleTrade(tc)}
+                        style={[st.pill, { borderColor: isOn ? '#8B5CF6' : activeTheme.cardBorder, backgroundColor: isOn ? 'rgba(139,92,246,0.16)' : 'transparent' }]}
+                      >
+                        <Text style={{ color: isOn ? '#A78BFA' : activeTheme.textPrimary, fontSize: 12, fontWeight: isOn ? '700' : '500' }}>
+                          {isOn ? `✓ ${tc}` : tc}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+
+                {activeItems.map((it) => (
+                  <View key={it.trade} style={{ borderWidth: 1, borderColor: activeTheme.cardBorder, backgroundColor: activeTheme.cardBg, borderRadius: 12, padding: 12, marginBottom: 12 }}>
+                    <QuantityStepper
+                      label={`${it.trade} Works Count`}
+                      value={it.qty}
+                      min={1}
+                      onChange={(nextQty) => {
+                        syncTrades(activeItems.map(x => (x.trade === it.trade ? { ...x, qty: Math.max(1, nextQty) } : x)));
+                      }}
+                      accentColor="#8B5CF6"
+                      activeTheme={activeTheme}
+                    />
+                    <TextInput
+                      placeholder={`${it.trade} issue note (optional, e.g. tap leak / switch)`}
+                      placeholderTextColor={activeTheme.textSecondary}
+                      value={String(it.note ?? '')}
+                      onChangeText={(txt) => {
+                        syncTrades(activeItems.map(x => (x.trade === it.trade ? { ...x, note: txt } : x)));
+                      }}
+                      style={[st.inp, { marginBottom: 0, color: activeTheme.textPrimary, backgroundColor: activeTheme.cardBg, borderColor: activeTheme.cardBorder }]}
+                    />
+                  </View>
+                ))}
+
+                <Text style={[st.lbl, { color: activeTheme.textPrimary }]}>Spare Parts</Text>
+                <View style={st.row}>
+                  {['none', 'provider_supply', 'customer_owned'].map(sp => (
+                    <TouchableOpacity key={sp} onPress={() => setField('spare_part_source', sp)} style={[st.pill, { borderColor: (details.spare_part_source || 'none') === sp ? '#8B5CF6' : activeTheme.cardBorder }]}>
+                      <Text style={{ color: activeTheme.textPrimary, fontSize: 12 }}>{sp === 'none' ? 'Service Only' : sp === 'provider_supply' ? 'Buy + Fit' : 'Own Part'}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              </View>
+            );
+          }
+
+          const unitLabel = sid === 14 ? 'AC Units Count' : sid === 15 ? 'Fridges Count' : 'Washers Count';
           return (
             <View>
               <QuantityStepper
@@ -86,23 +170,8 @@ export const HomeLivingServices: React.FC<any> = (props) => {
                 accentColor="#8B5CF6"
                 activeTheme={activeTheme}
               />
-              {sid === 9 ? (
-                <>
-                  <Text style={[st.lbl, { color: activeTheme.textPrimary }]}>Maintenance Category</Text>
-                  <View style={st.row}>
-                    {['Plumbing', 'Electrical', 'Carpentry', 'Wall Fix', 'General'].map(tc => (
-                      <TouchableOpacity key={tc} onPress={() => { setField('trade_category', tc); setField('appliance_type', tc); }} style={[st.pill, { borderColor: (details.trade_category || 'General') === tc ? '#8B5CF6' : activeTheme.cardBorder }]}>
-                        <Text style={{ color: activeTheme.textPrimary, fontSize: 12 }}>{tc}</Text>
-                      </TouchableOpacity>
-                    ))}
-                  </View>
-                </>
-              ) : (
-                <>
-                  <Text style={[st.lbl, { color: activeTheme.textPrimary }]}>Brand & Model</Text>
-                  <TextInput placeholder="e.g. LG / Daikin / Voltas" placeholderTextColor={activeTheme.textSecondary} value={String(details.appliance_brand ?? '')} onChangeText={v => { setField('appliance_brand', v); setField('appliance_type', selectedOption.name); }} style={[st.inp, { color: activeTheme.textPrimary, backgroundColor: activeTheme.cardBg, borderColor: activeTheme.cardBorder }]} />
-                </>
-              )}
+              <Text style={[st.lbl, { color: activeTheme.textPrimary }]}>Brand & Model</Text>
+              <TextInput placeholder="e.g. LG / Daikin / Voltas" placeholderTextColor={activeTheme.textSecondary} value={String(details.appliance_brand ?? '')} onChangeText={v => { setField('appliance_brand', v); setField('appliance_type', selectedOption.name); }} style={[st.inp, { color: activeTheme.textPrimary, backgroundColor: activeTheme.cardBg, borderColor: activeTheme.cardBorder }]} />
               <Text style={[st.lbl, { color: activeTheme.textPrimary }]}>Issue / Fault</Text>
               <TextInput placeholder="e.g. Not cooling / leak / wiring fault" placeholderTextColor={activeTheme.textSecondary} value={String(details.issue_category ?? '')} onChangeText={v => setField('issue_category', v)} style={[st.inp, { color: activeTheme.textPrimary, backgroundColor: activeTheme.cardBg, borderColor: activeTheme.cardBorder }]} />
               <Text style={[st.lbl, { color: activeTheme.textPrimary }]}>Spare Parts</Text>
@@ -194,9 +263,15 @@ export const HomeLivingServices: React.FC<any> = (props) => {
         );
       }}
       summarizeDetails={(opt, d) => {
+        if (opt.id === 9) {
+          const items = Array.isArray(d.trade_items) && d.trade_items.length > 0
+            ? d.trade_items
+            : [{ trade: d.trade_category || 'Plumbing', qty: Math.max(1, Number(d.unit_count || 1)) }];
+          return items.map((i: any) => `${i.trade} x${Math.max(1, Number(i.qty || 1))}`).join(' + ');
+        }
         if (opt.id === 17) return `${Math.max(1, Number(d.weight_kg || 1))} kg • ${Math.max(1, Number(d.garment_count || 1))} garment(s)`;
         if (opt.id === 18) return `${Math.max(1, Number(d.garment_count || 1))} garment(s) • Dry Clean`;
-        if ([9, 14, 15, 16].includes(opt.id)) return `${Math.max(1, Number(d.unit_count || 1))}x ${d.appliance_type || opt.name} • ${d.issue_category || 'Service'}`;
+        if ([14, 15, 16].includes(opt.id)) return `${Math.max(1, Number(d.unit_count || 1))}x ${d.appliance_type || opt.name} • ${d.issue_category || 'Service'}`;
         if (opt.id === 11) return `${d.property_type || 'apartment'} • ${Math.max(1, Number(d.kitchen_count || 1))} kitchen(s)`;
         if (opt.id === 10) return `${d.property_type || 'apartment'} • ${Math.max(1, Number(d.bathroom_count || 1))} bathroom(s)`;
         return `${d.property_type || 'apartment'} • ${Math.max(1, Number(d.room_count || 1))} room(s)`;

@@ -59,7 +59,94 @@ export interface DomainWizardProps {
   }) => React.ReactNode;
   validateDetailsStep?: (selectedOption: DomainSubOption, details: Record<string, any>) => string | null;
   summarizeDetails?: (selectedOption: DomainSubOption, details: Record<string, any>) => string;
+  getPriceMultiplier?: (selectedOption: DomainSubOption, details: Record<string, any>) => { count: number; unitLabel: string };
 }
+
+export const QuantityStepper: React.FC<{
+  label: string;
+  value: any;
+  onChange: (nextVal: number) => void;
+  min?: number;
+  max?: number;
+  accentColor: string;
+  activeTheme: any;
+  unitPrice?: number;
+  unitName?: string;
+}> = ({ label, value, onChange, min = 1, max = 99, accentColor, activeTheme, unitPrice, unitName }) => {
+  const numVal = Math.max(min, Math.min(max, Math.round(Number(value) || min)));
+  return (
+    <View style={{ marginBottom: 12 }}>
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+        <Text style={{ fontSize: 12, fontWeight: '700', color: activeTheme.textPrimary }}>{label}</Text>
+        {unitPrice && unitPrice > 0 ? (
+          <Text style={{ fontSize: 11, fontWeight: '700', color: '#30D158' }}>
+            ₹{unitPrice.toFixed(0)}/{unitName || 'unit'} × {numVal} = ₹{(unitPrice * numVal).toFixed(0)}
+          </Text>
+        ) : null}
+      </View>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+        <TouchableOpacity
+          onPress={() => onChange(Math.max(min, numVal - 1))}
+          disabled={numVal <= min}
+          style={{
+            width: 42,
+            height: 42,
+            borderRadius: 12,
+            borderWidth: 1.5,
+            borderColor: numVal <= min ? activeTheme.cardBorder : accentColor,
+            backgroundColor: activeTheme.cardBg,
+            alignItems: 'center',
+            justifyContent: 'center',
+            opacity: numVal <= min ? 0.45 : 1,
+          }}
+        >
+          <MaterialCommunityIcons name="minus" size={18} color={activeTheme.textPrimary} />
+        </TouchableOpacity>
+        <TextInput
+          keyboardType="number-pad"
+          value={String(numVal)}
+          onChangeText={(txt) => {
+            const cleaned = txt.replace(/[^0-9]/g, '');
+            if (!cleaned) {
+              onChange(min);
+              return;
+            }
+            const parsed = parseInt(cleaned, 10);
+            onChange(Math.max(min, Math.min(max, isNaN(parsed) ? min : parsed)));
+          }}
+          style={{
+            flex: 1,
+            height: 42,
+            borderWidth: 1,
+            borderRadius: 12,
+            textAlign: 'center',
+            fontSize: 15,
+            fontWeight: '800',
+            color: activeTheme.textPrimary,
+            backgroundColor: activeTheme.cardBg,
+            borderColor: activeTheme.cardBorder,
+          }}
+        />
+        <TouchableOpacity
+          onPress={() => onChange(Math.min(max, numVal + 1))}
+          disabled={numVal >= max}
+          style={{
+            width: 42,
+            height: 42,
+            borderRadius: 12,
+            borderWidth: 1.5,
+            borderColor: accentColor,
+            backgroundColor: `${accentColor}20`,
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          <MaterialCommunityIcons name="plus" size={18} color={accentColor} />
+        </TouchableOpacity>
+      </View>
+    </View>
+  );
+};
 
 export const DomainBookingWizard: React.FC<DomainWizardProps> = ({
   theme,
@@ -79,6 +166,7 @@ export const DomainBookingWizard: React.FC<DomainWizardProps> = ({
   renderDetailsStep,
   validateDetailsStep,
   summarizeDetails,
+  getPriceMultiplier,
 }) => {
   const initialMatched = useMemo(() => {
     if (!initialSubSlug) return null;
@@ -124,6 +212,7 @@ export const DomainBookingWizard: React.FC<DomainWizardProps> = ({
 
   useEffect(() => {
     setSelectionMode(effectiveAllowBroadcast && defaultBroadcast ? 'all' : 'individual');
+    setDetails({});
   }, [selectedOption.id, effectiveAllowBroadcast, defaultBroadcast]);
 
   const [feeSetting, setFeeSetting] = useState<PlatformFeeSetting>({
@@ -175,9 +264,19 @@ export const DomainBookingWizard: React.FC<DomainWizardProps> = ({
 
   const isBroadcastMode = effectiveAllowBroadcast && selectionMode === 'all' && matchingProviders.length > 0;
 
-  const basePrice = isBroadcastMode
+  const multInfo = useMemo(() => {
+    const raw = getPriceMultiplier ? getPriceMultiplier(selectedOption, details) : { count: 1, unitLabel: 'unit' };
+    return {
+      count: Math.max(1, Math.round(Number(raw?.count) || 1)),
+      unitLabel: raw?.unitLabel || 'unit',
+    };
+  }, [selectedOption, details, getPriceMultiplier]);
+
+  const unitPrice = isBroadcastMode
     ? (matchingProviders.length > 0 ? Math.min(...matchingProviders.map(p => p.basePrice)) : selectedOption.defaultPrice)
     : (selectedProvider?.basePrice || selectedOption.defaultPrice);
+
+  const basePrice = +(unitPrice * multInfo.count).toFixed(2);
 
   const platformFee = feeSetting.is_active
     ? (feeSetting.type === 'percentage' ? Math.round(basePrice * feeSetting.amount) / 100 : feeSetting.amount)
@@ -246,11 +345,17 @@ export const DomainBookingWizard: React.FC<DomainWizardProps> = ({
       }
       setSubmitting(true);
       const offers = isBroadcastMode
-        ? matchingProviders.map(p => ({
-            provider_id: p.providerId,
-            service_id: p.serviceId,
-            quoted_amount: +(p.basePrice + (feeSetting.is_active ? (feeSetting.type === 'percentage' ? Math.round(p.basePrice * feeSetting.amount) / 100 : feeSetting.amount) : 0)).toFixed(2),
-          }))
+        ? matchingProviders.map(p => {
+            const pSub = +(p.basePrice * multInfo.count).toFixed(2);
+            const pFee = feeSetting.is_active
+              ? (feeSetting.type === 'percentage' ? Math.round(pSub * feeSetting.amount) / 100 : feeSetting.amount)
+              : 0;
+            return {
+              provider_id: p.providerId,
+              service_id: p.serviceId,
+              quoted_amount: +(pSub + pFee).toFixed(2),
+            };
+          })
         : undefined;
 
       const res = await submitDomainBookingApi(bookingDomain, {
@@ -260,6 +365,7 @@ export const DomainBookingWizard: React.FC<DomainWizardProps> = ({
         service_type: selectedOption.slug.replace(/-/g, '_'),
         provider_id: isBroadcastMode ? null : selectedProvider?.providerId,
         broadcast_all: isBroadcastMode ? 1 : 0,
+        booking_quantity: multInfo.count,
         candidate_offers: offers,
         schedule_date: scheduleDate,
         schedule_time: scheduleSlot,
@@ -460,7 +566,20 @@ export const DomainBookingWizard: React.FC<DomainWizardProps> = ({
                         <Text style={[styles.cardTitle, { color: activeTheme.textPrimary }]}>{p.providerName}</Text>
                         <Text style={{ fontSize: 12, color: activeTheme.textSecondary }}>{p.providerAddress}</Text>
                       </View>
-                      <Text style={{ color: '#30D158', fontWeight: '800', fontSize: 15 }}>₹{p.basePrice.toFixed(0)}</Text>
+                      <View style={{ alignItems: 'flex-end' }}>
+                        <Text style={{ color: '#30D158', fontWeight: '800', fontSize: 15 }}>
+                          ₹{(p.basePrice * multInfo.count).toFixed(0)}
+                        </Text>
+                        {multInfo.count > 1 ? (
+                          <Text style={{ fontSize: 10, color: activeTheme.textSecondary }}>
+                            ₹{p.basePrice.toFixed(0)} × {multInfo.count}
+                          </Text>
+                        ) : (
+                          <Text style={{ fontSize: 10, color: activeTheme.textSecondary }}>
+                            per {multInfo.unitLabel}
+                          </Text>
+                        )}
+                      </View>
                     </TouchableOpacity>
                   );
                 })}
@@ -477,7 +596,15 @@ export const DomainBookingWizard: React.FC<DomainWizardProps> = ({
               {summarizeDetails ? <View style={styles.sumRow}><Text style={{ color: activeTheme.textSecondary }}>Specs</Text><Text style={{ color: activeTheme.textPrimary, fontWeight: '600', maxWidth: '62%', textAlign: 'right' }}>{summarizeDetails(selectedOption, details)}</Text></View> : null}
               <View style={styles.sumRow}><Text style={{ color: activeTheme.textSecondary }}>Dispatch</Text><Text style={{ color: '#30D158', fontWeight: '700' }}>{isBroadcastMode ? `All Available (${matchingProviders.length})` : selectedProvider?.providerName}</Text></View>
               <View style={styles.sumRow}><Text style={{ color: activeTheme.textSecondary }}>Schedule</Text><Text style={{ color: activeTheme.textPrimary }}>{scheduleDate} • {scheduleSlot}</Text></View>
-              <View style={styles.sumRow}><Text style={{ color: activeTheme.textSecondary }}>Base Price</Text><Text style={{ color: activeTheme.textPrimary }}>₹{basePrice.toFixed(2)}</Text></View>
+              <View style={styles.sumRow}>
+                <Text style={{ color: activeTheme.textSecondary }}>Provider Unit Price</Text>
+                <Text style={{ color: activeTheme.textPrimary }}>₹{unitPrice.toFixed(2)} / {multInfo.unitLabel}</Text>
+              </View>
+              <View style={styles.sumRow}>
+                <Text style={{ color: activeTheme.textSecondary }}>Quantity</Text>
+                <Text style={{ color: activeTheme.textPrimary, fontWeight: '700' }}>× {multInfo.count} {multInfo.unitLabel}(s)</Text>
+              </View>
+              <View style={styles.sumRow}><Text style={{ color: activeTheme.textSecondary }}>Service Subtotal</Text><Text style={{ color: activeTheme.textPrimary }}>₹{basePrice.toFixed(2)}</Text></View>
               <View style={styles.sumRow}><Text style={{ color: activeTheme.textSecondary }}>Platform Charge</Text><Text style={{ color: activeTheme.textPrimary }}>+₹{platformFee.toFixed(2)}</Text></View>
               <View style={[styles.sumRow, { borderBottomWidth: 0, paddingTop: 10 }]}>
                 <Text style={{ color: activeTheme.textPrimary, fontWeight: '800', fontSize: 15 }}>Pay After Completion</Text>

@@ -1,6 +1,6 @@
 import React from 'react';
-import { View, Text, TextInput, TouchableOpacity, StyleSheet } from 'react-native';
-import { DomainBookingWizard, DomainSubOption } from './shared/DomainBookingWizard';
+import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import { DomainBookingWizard, DomainSubOption, QuantityStepper } from './shared/DomainBookingWizard';
 
 const LODGING_SUB_OPTIONS: DomainSubOption[] = [
   { id: 29, name: 'One Night Room', slug: 'one-night-room', defaultPrice: 25, icon: 'bed-outline', allowBroadcast: false },
@@ -20,9 +20,20 @@ export const RoomsLodgingStays: React.FC<any> = (props) => {
       subOptions={LODGING_SUB_OPTIONS}
       defaultBroadcast={false}
       allowBroadcast={false}
+      getPriceMultiplier={(opt, d) => {
+        const beds = Math.max(1, Number(d.guest_count || d.beds_booked || 1));
+        const dur = opt.id === 30
+          ? Math.max(1, Number(d.duration_hours || 1))
+          : (opt.id === 31 || opt.id === 32)
+            ? Math.max(1, Number(d.months_count || 1))
+            : Math.max(1, Number(d.nights_count || 1));
+        return { count: Math.max(1, beds * dur), unitLabel: 'stay-unit' };
+      }}
       renderDetailsStep={({ selectedOption, details, setField, activeTheme }) => {
         const sid = selectedOption.id;
         const stayType = sid === 30 ? 'short_period_hourly' : sid === 31 ? 'pg_stay' : sid === 32 ? 'shared_accommodation' : 'one_night';
+        const durKey = sid === 30 ? 'duration_hours' : (sid === 31 || sid === 32) ? 'months_count' : 'nights_count';
+        const durLabel = sid === 30 ? 'Duration (Hours)' : (sid === 31 || sid === 32) ? 'Months Count' : 'Nights Count';
         return (
           <View>
             <Text style={[st.lbl, { color: activeTheme.textPrimary }]}>Room Category</Text>
@@ -33,8 +44,24 @@ export const RoomsLodgingStays: React.FC<any> = (props) => {
                 </TouchableOpacity>
               ))}
             </View>
-            <Text style={[st.lbl, { color: activeTheme.textPrimary }]}>Guests / Beds Count</Text>
-            <TextInput keyboardType="number-pad" value={String(details.guest_count ?? '1')} onChangeText={v => { setField('guest_count', v); setField('beds_booked', v); }} style={[st.inp, { color: activeTheme.textPrimary, backgroundColor: activeTheme.cardBg, borderColor: activeTheme.cardBorder }]} />
+            <QuantityStepper
+              label="Guests / Beds Count"
+              value={details.guest_count ?? 1}
+              min={1}
+              max={10}
+              onChange={(v) => { setField('stay_type', stayType); setField('guest_count', v); setField('beds_booked', v); }}
+              accentColor="#F59E0B"
+              activeTheme={activeTheme}
+            />
+            <QuantityStepper
+              label={durLabel}
+              value={details[durKey] ?? 1}
+              min={1}
+              max={30}
+              onChange={(v) => { setField('stay_type', stayType); setField(durKey, v); }}
+              accentColor="#F59E0B"
+              activeTheme={activeTheme}
+            />
             <Text style={[st.lbl, { color: activeTheme.textPrimary }]}>Gender / Stay Preference</Text>
             <View style={st.row}>
               {['Any', 'Male', 'Female', 'Couples'].map(gp => (
@@ -54,14 +81,17 @@ export const RoomsLodgingStays: React.FC<any> = (props) => {
           </View>
         );
       }}
-      summarizeDetails={(_, d) => `${d.room_category || 'Private AC Room'} • ${d.guest_count || 1} guest(s)`}
+      summarizeDetails={(opt, d) => {
+        const beds = Math.max(1, Number(d.guest_count || 1));
+        const dur = opt.id === 30 ? `${Math.max(1, Number(d.duration_hours || 1))} hr(s)` : (opt.id === 31 || opt.id === 32) ? `${Math.max(1, Number(d.months_count || 1))} mo(s)` : `${Math.max(1, Number(d.nights_count || 1))} night(s)`;
+        return `${d.room_category || 'Private AC Room'} • ${beds} guest(s) • ${dur}`;
+      }}
     />
   );
 };
 
 const st = StyleSheet.create({
   lbl: { fontSize: 12, fontWeight: '700', marginBottom: 6 },
-  inp: { borderWidth: 1, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10, fontSize: 14, marginBottom: 12 },
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12 },
   pill: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: 10, borderWidth: 1.5 },
 });

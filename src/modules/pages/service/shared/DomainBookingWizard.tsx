@@ -260,13 +260,16 @@ export const DomainBookingWizard: React.FC<DomainWizardProps> = ({
   }, [currentUser?.id]);
 
   const matchingProviders = useMemo(() => {
-    const exact = providers.filter(p => p.subcategoryId === selectedOption.id);
-    return exact.length > 0 ? exact : providers;
+    return providers.filter(p => p.subcategoryId === selectedOption.id);
   }, [providers, selectedOption.id]);
 
   useEffect(() => {
-    if (matchingProviders.length > 0 && (!selectedProvider || !matchingProviders.some(p => p.providerId === selectedProvider.providerId))) {
-      setSelectedProvider(matchingProviders[0]);
+    if (matchingProviders.length > 0) {
+      if (!selectedProvider || !matchingProviders.some(p => p.providerId === selectedProvider.providerId && p.serviceId === selectedProvider.serviceId)) {
+        setSelectedProvider(matchingProviders[0]);
+      }
+    } else {
+      setSelectedProvider(null);
     }
   }, [matchingProviders]);
 
@@ -405,9 +408,15 @@ export const DomainBookingWizard: React.FC<DomainWizardProps> = ({
       Alert.alert('Address Required', 'Please enter your service address.');
       return;
     }
-    if (step === 4 && !isBroadcastMode && !selectedProvider && matchingProviders.length > 0) {
-      Alert.alert('Select Provider', 'Please choose a service provider.');
-      return;
+    if (step === 4) {
+      if (!isMultiTradeSplit && matchingProviders.length === 0) {
+        Alert.alert('No Providers Available', `No active approved service providers are currently online for ${selectedOption.name}.`);
+        return;
+      }
+      if (!isMultiTradeSplit && !isBroadcastMode && !selectedProvider && matchingProviders.length > 0) {
+        Alert.alert('Select Provider', 'Please choose a service provider.');
+        return;
+      }
     }
     if (step === 5) {
       if (!currentUser?.isLoggedIn && onRequireLogin) {
@@ -706,7 +715,7 @@ export const DomainBookingWizard: React.FC<DomainWizardProps> = ({
                 )}
 
                 {(singleTradeProviders
-                  ? singleTradeProviders.map(sp => ({ providerId: sp.provider_id, serviceId: sp.service_id, providerName: sp.provider_name, providerAddress: sp.provider_address, basePrice: sp.unit_price }))
+                  ? singleTradeProviders.map(sp => ({ providerId: sp.provider_id, serviceId: sp.service_id, providerName: sp.provider_name, serviceName: selectedOption.name, providerAddress: sp.provider_address, basePrice: sp.unit_price }))
                   : matchingProviders
                 ).map(p => {
                   const sel = !isBroadcastMode && selectedProvider?.providerId === p.providerId;
@@ -718,6 +727,7 @@ export const DomainBookingWizard: React.FC<DomainWizardProps> = ({
                     >
                       <View style={{ flex: 1 }}>
                         <Text style={[styles.cardTitle, { color: activeTheme.textPrimary }]}>{p.providerName}</Text>
+                        <Text style={{ fontSize: 11, color: accentColor, fontWeight: '700', marginTop: 1 }}>{p.serviceName || selectedOption.name}</Text>
                         <Text style={{ fontSize: 12, color: activeTheme.textSecondary }}>{p.providerAddress}</Text>
                       </View>
                       <View style={{ alignItems: 'flex-end' }}>
